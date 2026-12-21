@@ -1,18 +1,41 @@
 import { z } from "zod";
 import {
+  apiError,
   createProjectInput,
   projectAccepted,
   projectList,
   projectDetails,
 } from "@/shared/schemas/projects";
 
+export class ProjectError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+    readonly detail?: string,
+  ) {
+    super(detail ?? "项目请求失败");
+  }
+}
+
 async function request<T>(
   schema: z.ZodType<T>,
   options: RequestInit,
   path = "/api/projects",
 ) {
-  const response = await fetch(path, options);
-  if (!response.ok) throw new Error("项目请求失败");
+  const timeout = AbortSignal.timeout(15000);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout])
+    : timeout;
+  const response = await fetch(path, { cache: "no-store", ...options, signal });
+  if (!response.ok) {
+    const parsed = apiError.safeParse(await response.json().catch(() => null));
+    const error = parsed.data?.error;
+    throw new ProjectError(
+      response.status,
+      error?.code,
+      response.status < 500 ? error?.message : undefined,
+    );
+  }
   const result = z
     .object({ success: z.literal(true), data: schema })
     .parse(await response.json());
@@ -26,9 +49,11 @@ export const projectsQuery = {
   retry: false,
 };
 
-function sendPrompt(prompt: string, path: string) {
+function sendPrompt(prompt: string, path: string, projectId?: string) {
   return request(
-    projectAccepted,
+    projectAccepted.refine(
+      (result) => !projectId || result.projectId === projectId,
+    ),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -59,5 +84,6 @@ export function submitChange(projectId: string, prompt: string) {
   return sendPrompt(
     prompt,
     `/api/projects/${encodeURIComponent(projectId)}/jobs`,
+    projectId,
   );
 }

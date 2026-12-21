@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PromptInput } from "@/components/shared/PromptInput";
-import { createProject, projectsQuery } from "@/lib/projects";
+import { createProject, projectsQuery, ProjectError } from "@/lib/projects";
 
 export function CreatePrompt() {
   const router = useRouter();
@@ -33,7 +33,8 @@ export function CreatePrompt() {
           role="alert"
           className="absolute top-full mt-3 px-2 text-sm text-destructive"
         >
-          未能创建应用，请稍后重试。
+          {(create.error instanceof ProjectError && create.error.detail) ||
+            "未能创建应用，请稍后重试。"}
         </p>
       )}
     </div>

@@ -1,0 +1,70 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ProjectError, submitChange, workspaceQuery } from "@/lib/projects";
+
+import { accessLost, pollInterval } from "@/lib/generation";
+
+// The same snapshot supplies progress, messages and the published version.
+// Only the server can end a job. A lost response must not clear the old preview.
+export function useWorkspace(projectId: string) {
+  const client = useQueryClient();
+  const options = workspaceQuery(projectId);
+  const project = useQuery({
+    ...options,
+    retry: (attempt, error) =>
+      attempt < 2 &&
+      !!client.getQueryData(options.queryKey) &&
+      !(error instanceof ProjectError && accessLost(error.status)),
+    refetchInterval: ({ state }) => {
+      return pollInterval(
+        state.data?.activeJob?.id,
+        state.error instanceof ProjectError ? state.error.status : undefined,
+      );
+    },
+  });
+
+  const change = useMutation({
+    mutationKey: ["submitChange", projectId],
+    mutationFn: (prompt: string) => submitChange(projectId, prompt),
+    retry: false,
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: options.queryKey });
+    },
+    onError: async (error) => {
+      // The request may have reached the worker even if its response was lost.
+      if (
+        !(error instanceof ProjectError) ||
+        error.status === 409 ||
+        error.status >= 500
+      )
+        await client.invalidateQueries({ queryKey: options.queryKey });
+    },
+  });
+
+  const revoked =
+    project.error instanceof ProjectError && accessLost(project.error.status);
+  const app = revoked ? undefined : project.data;
+  const interrupted = !!app && (project.isError || project.isPaused);
+  const job = app?.activeJob;
+  const notice =
+    change.isError && !job
+      ? (change.error instanceof ProjectError && change.error.detail) ||
+        "未能发送修改需求，请重试。"
+      : !job && app?.lastJob?.status === "failed"
+        ? app.lastJob.reason
+        : undefined;
+
+  return {
+    app,
+    job,
+    notice,
+    interrupted,
+    loading: !app && project.isFetching,
+    failed:
+      !app && !project.isFetching && (project.isError || project.isPaused),
+    retry: () => void project.refetch(),
+    disabled: !app || !!job || change.isPending || interrupted,
+    submit: async (prompt: string) => {
+      await change.mutateAsync(prompt);
+    },
+  };
+}

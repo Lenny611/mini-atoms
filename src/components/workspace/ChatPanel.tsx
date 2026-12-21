@@ -13,10 +13,11 @@ type ChatPanelProps = {
   messages: z.infer<typeof projectDetails>["messages"];
   loading: boolean;
   loadFailed: boolean;
+  interrupted: boolean;
   onRetry: () => void;
   onSubmit: (prompt: string) => Promise<void>;
   disabled: boolean;
-  submitFailed: boolean;
+  notice?: string;
   progress?: number;
   statusText?: string;
 };
@@ -26,10 +27,11 @@ export function ChatPanel({
   messages,
   loading,
   loadFailed,
+  interrupted,
   onRetry,
   onSubmit,
   disabled,
-  submitFailed,
+  notice,
   progress,
   statusText,
 }: ChatPanelProps) {
@@ -62,9 +64,9 @@ export function ChatPanel({
         {loading && (
           <p className="text-sm text-muted-foreground">正在加载项目…</p>
         )}
-        {loadFailed && (
+        {(loadFailed || interrupted) && (
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span>项目加载失败</span>
+            <span>{interrupted ? "项目状态同步中断" : "项目加载失败"}</span>
             <Button
               variant="ghost"
               size="sm"
@@ -105,6 +107,11 @@ export function ChatPanel({
         )}
       </div>
       <footer className="shrink-0 space-y-3 p-4">
+        {statusText && progress === undefined && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {statusText}
+          </p>
+        )}
         {progress !== undefined && (
           <div role="status" className="text-sm">
             <div className="flex justify-between gap-2">
@@ -119,9 +126,9 @@ export function ChatPanel({
             />
           </div>
         )}
-        {submitFailed && (
+        {notice && (
           <p role="alert" className="text-sm text-destructive">
-            未能发送修改需求，请重试。
+            {notice}
           </p>
         )}
         <PromptInput

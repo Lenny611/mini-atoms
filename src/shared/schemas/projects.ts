@@ -13,6 +13,8 @@ export const projectAccepted = z.object({
   jobId: z.string().min(1),
 });
 
+const versionId = z.string().regex(/^[a-zA-Z0-9_-]+$/);
+
 export const projectDetails = projectList.element.extend({
   messages: z.array(
     z.object({
@@ -22,9 +24,20 @@ export const projectDetails = projectList.element.extend({
       version: z.number().int().positive().optional(),
     }),
   ),
-  publishedVersionId: z
-    .string()
-    .regex(/^[a-zA-Z0-9_-]+$/)
+  publishedVersionId: versionId.nullish(),
+  lastJob: z
+    .discriminatedUnion("status", [
+      z.object({
+        id: z.string().min(1),
+        status: z.literal("succeeded"),
+        versionId,
+      }),
+      z.object({
+        id: z.string().min(1),
+        status: z.literal("failed"),
+        reason: z.string().min(1),
+      }),
+    ])
     .nullish(),
   activeJob: z
     .object({
@@ -33,4 +46,9 @@ export const projectDetails = projectList.element.extend({
       stage: z.string(),
     })
     .nullish(),
+});
+
+export const apiError = z.object({
+  success: z.literal(false),
+  error: z.object({ code: z.string(), message: z.string().min(1) }),
 });

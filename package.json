@@ -17,7 +17,10 @@
     "test:e2e": "playwright test",
     "test:backend": "playwright test --config playwright.backend.config.ts",
     "db:migrate": "prisma migrate deploy",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "build:worker": "tsc -p tsconfig.worker.json",
+    "worker": "npm run build:worker && node out/worker/server/workers/main.js",
+    "test:worker": "npm run build:worker && playwright test --config playwright.worker.config.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -29,7 +29,20 @@ npm run dev
 
 以后打开新终端时，先运行 `nvm use`，再运行 `npm run dev`。如果终端仍显示 Node.js 18，用 `node -v` 和 `npm -v` 确认当前环境。依赖锁文件变更后重新执行 `npm ci`。
 
-默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。B2 需要先完成 SQLite 迁移，无需模型密钥。新游客看到空列表，提交后任务停留在等待执行阶段。按 Ctrl+C 停止服务。
+默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
+
+## B3 后台任务
+
+保持 Web 服务运行，在第二个终端进入同一仓库根目录执行以下命令。两个进程应指向同一个 SQLite 库。
+
+```sh
+nvm use
+npm run worker
+```
+
+Worker 用项目已有的 TypeScript 编译器生成 `out/worker/`，然后启动独立的 Node.js 进程，不监听 HTTP 端口。它会处理先前排队的任务，也会等待新任务。空闲时每秒检查一次。修改 Worker 源码后重启该命令。两个终端分别按 Ctrl+C 停止服务。
+
+本阶段提交后可见“等待执行”0%，领取后为 5%，准备完成后停在“等待接入生成服务”10%。5% 阶段可能短于一次工作台轮询。后续的模型调用和构建尚未接入，已领取任务不会因重启进程自动重跑。
 
 ## B1 本地存储
 
@@ -43,6 +56,8 @@ Prisma 和 @prisma/client 使用 6.19.3。首次安装和更新依赖后生成�
 | --- | --- |
 | `npm run db:generate` | 根据 Prisma Schema 生成客户端 |
 | `npm run db:migrate` | 应用尚未执行的 SQLite 迁移 |
+| `npm run worker` | 编译并启动后台任务进程 |
+| `npm run test:worker` | 真实 Worker 与工作台联调，自动启动 Web 服务并使用临时库 |
 | `npm run test:backend` | 运行后端独立测试，不启动 Web 服务 |
 | `npm run check` | 依次执行格式检查、ESLint 和类型检查 |
 | `npm run format:check` / `npm run format` | 检查或写入格式，按 `.prettierignore` 跳过 Markdown 等文件 |
@@ -56,6 +71,8 @@ Prisma 和 @prisma/client 使用 6.19.3。首次安装和更新依赖后生成�
 先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。测试自动迁移独立临时库并在结束后清理。开发服务串行运行测试，生产构建并行运行。空列表、排队工作台和未知项目截图分别保存到 `test-results/home.png`、`test-results/b2-workspace.png` 和 `test-results/workspace.png`。
 
 先执行 `npm run build`，再运行 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 npm run test:e2e` 可复验生产构建。
+
+运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:worker` 单独验证后台领取、工作台重开、进度查询和终态停止轮询。该测试自动管理 Worker 的启动和停止，与暂停领取的 B2 测试使用不同的临时数据库。两套浏览器测试依次运行，均需 3000 端口空闲。
 
 ## 兼容性说明
 

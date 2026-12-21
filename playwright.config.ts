@@ -10,7 +10,7 @@ export default defineConfig({
   workers: process.env.PLAYWRIGHT_PRODUCTION === "1" ? undefined : 1,
   globalSetup: "./tests/helpers/e2e-database.ts",
   testDir: "./tests",
-  testIgnore: /\/b\d+-[^/]+\.spec\.ts$/,
+  testIgnore: [/\/b\d+-[^/]+\.spec\.ts$/, "**/worker-flow.spec.ts"],
   use: {
     baseURL,
     channel: process.env.PLAYWRIGHT_CHANNEL,

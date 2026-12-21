@@ -44,6 +44,8 @@ npm run dev
 
 先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。接口未实现时，失败路径测试会保存截图到 test-results/home.png 和 test-results/workspace.png。
 
+先执行 `npm run build`，再运行 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 npm run test:e2e` 可复验生产构建。
+
 ## 兼容性说明
 
 - 本机运行 Turbopack 时，CSS 编译进程绑定通信端口失败。平台的 dev 和 build 脚本均显式使用 Webpack。生成应用仍按[单端口预览决策](decisions/009-single-port-preview.md)使用 Vite Build。

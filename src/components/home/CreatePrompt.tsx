@@ -3,14 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PromptInput } from "@/components/shared/PromptInput";
-import { createProject, projectsQuery, ProjectError } from "@/lib/projects";
+import {
+  createProject,
+  projectsQuery,
+  ProjectError,
+  promptMutationOptions,
+} from "@/lib/projects";
 
 export function CreatePrompt() {
   const router = useRouter();
   const client = useQueryClient();
   const create = useMutation({
     mutationFn: createProject,
-    retry: false,
+    ...promptMutationOptions,
     onSuccess: ({ projectId }) => {
       void client.invalidateQueries({
         queryKey: projectsQuery.queryKey,

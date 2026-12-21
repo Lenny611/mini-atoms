@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+
+for (const [width, height] of [
+  [1280, 720],
+  [1440, 900],
+  [1920, 1080],
+]) {
+  test(`桌面布局与键盘返回 ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const checkViewport = async () => {
+      const size = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.scrollHeight,
+      ]);
+      expect(size).toEqual([width, height]);
+    };
+    await page.goto("/");
+    await expect(page.getByText("游客")).toBeVisible();
+    const form = page.locator("form");
+    const box = await form.boundingBox();
+    const sidebar = await page.getByRole("complementary").boundingBox();
+    if (!box || !sidebar) throw new Error("首页输入框或侧栏不可见");
+    expect(
+      Math.abs(box.x + box.width / 2 - (width + sidebar.width) / 2),
+    ).toBeLessThan(2);
+    expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(2);
+    await checkViewport();
+
+    await page.goto("/workspace/unknown");
+    const back = page.getByRole("link", { name: "返回首页" });
+    await expect(back).toBeVisible();
+    const panel = await page
+      .getByRole("region", { name: "应用预览" })
+      .boundingBox();
+    const prompt = await form.boundingBox();
+    if (!panel || !prompt) throw new Error("工作台预览区或输入框不可见");
+    expect(panel.x).toBeGreaterThan(prompt.x + prompt.width);
+    expect(panel.width).toBeGreaterThan(width * 0.65);
+    expect(height - prompt.y - prompt.height).toBeLessThan(32);
+    await checkViewport();
+    await back.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL("/");
+    expect(errors).toEqual([]);
+  });
+}

@@ -7,7 +7,14 @@ import { Button } from "@/components/ui/button";
 import { projectsQuery } from "@/lib/projects";
 
 export function ProjectList() {
-  const { data, isPending, isFetching, refetch } = useQuery(projectsQuery);
+  const { data, isPending, isPaused, isFetching, refetch } =
+    useQuery(projectsQuery);
+  if (isPaused && !data)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        网络已断开，联网后将重新加载
+      </p>
+    );
   if (isPending)
     return (
       <p role="status" className="text-sm text-muted-foreground">

@@ -10,7 +10,10 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
   },
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 3000",
+    command:
+      process.env.PLAYWRIGHT_PRODUCTION === "1"
+        ? "npm start -- --hostname 127.0.0.1 --port 3000"
+        : "npm run dev -- --hostname 127.0.0.1 --port 3000",
     url: baseURL,
   },
 });

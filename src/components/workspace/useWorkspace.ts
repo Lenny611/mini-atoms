@@ -1,5 +1,11 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ProjectError, submitChange, workspaceQuery } from "@/lib/projects";
+import {
+  promptMutationOptions,
+  ProjectError,
+  submitChange,
+  workspaceQuery,
+} from "@/lib/projects";
 
 import { accessLost, pollInterval } from "@/lib/generation";
 
@@ -25,11 +31,12 @@ export function useWorkspace(projectId: string) {
   const change = useMutation({
     mutationKey: ["submitChange", projectId],
     mutationFn: (prompt: string) => submitChange(projectId, prompt),
-    retry: false,
+    ...promptMutationOptions,
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: options.queryKey });
     },
     onError: async (error) => {
+      if (!navigator.onLine) return;
       // The request may have reached the worker even if its response was lost.
       if (
         !(error instanceof ProjectError) ||
@@ -45,6 +52,11 @@ export function useWorkspace(projectId: string) {
   const app = revoked ? undefined : project.data;
   const interrupted = !!app && (project.isError || project.isPaused);
   const job = app?.activeJob;
+  const { reset, isError } = change;
+  useEffect(() => {
+    // A refreshed active task supersedes a previous submission error.
+    if (job && isError) reset();
+  }, [job, isError, reset]);
   const notice =
     change.isError && !job
       ? (change.error instanceof ProjectError && change.error.detail) ||

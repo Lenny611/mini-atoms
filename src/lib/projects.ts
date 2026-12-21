@@ -49,6 +49,12 @@ export const projectsQuery = {
   retry: false,
 };
 
+// Never queue a generation request for replay after reconnect.
+export const promptMutationOptions = {
+  networkMode: "always",
+  retry: false,
+} as const;
+
 function sendPrompt(prompt: string, path: string, projectId?: string) {
   return request(
     projectAccepted.refine(

@@ -4,6 +4,7 @@ const baseURL = "http://127.0.0.1:3000";
 
 export default defineConfig({
   testDir: "./tests",
+  testIgnore: /\/b\d+-[^/]+\.spec\.ts$/,
   use: {
     baseURL,
     channel: process.env.PLAYWRIGHT_CHANNEL,

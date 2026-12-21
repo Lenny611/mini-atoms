@@ -1,6 +1,6 @@
 # mini-atoms 本地开发环境
 
-本文记录 P1 平台工程的开发环境。Node.js 版本以 `.nvmrc` 为准，脚本和最低版本见 `package.json`，依赖锁定版本见 `package-lock.json`。
+本文记录 mini-atoms 平台工程的开发环境。Node.js 版本以 `.nvmrc` 为准，脚本和最低版本见 `package.json`，依赖锁定版本见 `package-lock.json`。
 
 ## 环境要求与实测版本
 
@@ -22,6 +22,8 @@
 ```sh
 nvm install
 npm ci
+npm run db:generate
+npm run db:migrate
 npm run dev
 ```
 
@@ -29,10 +31,19 @@ npm run dev
 
 默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。P2 首页启动无需模型密钥或数据库。后端未接通时，应用列表显示加载失败和重试入口。按 Ctrl+C 停止服务。
 
+## B1 本地存储
+
+Prisma 和 @prisma/client 使用 6.19.3。首次安装和更新依赖后生成客户端，首次启动或新增迁移后运行 `npm run db:migrate`。默认数据库在仓库根目录下的 `data/mini-atoms.db`，迁移命令自动创建目录和空库，重复运行保留原数据。需要覆盖时，在运行迁移和服务的终端中使用同一个 `DATABASE_URL`，格式为 `file:/绝对路径/mini-atoms.db`。
+
+`data/` 已被 Git 忽略。独立测试使用临时库和目录，完成后清理，不向开发库添加项目。详见 [B1 验收记录](plans/002-backend.md)。
+
 ## 常用命令
 
 | 命令 | 用途 |
 | --- | --- |
+| `npm run db:generate` | 根据 Prisma Schema 生成客户端 |
+| `npm run db:migrate` | 应用尚未执行的 SQLite 迁移 |
+| `npm run test:backend` | 运行后端独立测试，不启动 Web 服务 |
 | `npm run check` | 依次执行格式检查、ESLint 和类型检查 |
 | `npm run format:check` / `npm run format` | 检查或写入格式，按 `.prettierignore` 跳过 Markdown 等文件 |
 | `npm run lint` | 执行 ESLint，警告也会导致检查失败 |

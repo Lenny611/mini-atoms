@@ -1,0 +1,67 @@
+import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+// Never create descendants through an existing link, even within a project.
+async function ensureDirectory(path: string) {
+  try {
+    await mkdir(path, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!(await lstat(path)).isDirectory()) {
+      throw new Error("项目目录不能是文件或符号链接");
+    }
+  }
+}
+
+export function projectFiles(dataRoot = resolve("data")) {
+  async function directory(
+    projectId: string,
+    kind: "candidates" | "versions",
+    id: string,
+  ) {
+    if (![projectId, id].every((part) => /^[a-zA-Z0-9_-]+$/.test(part))) {
+      throw new Error("项目、任务或版本标识无效");
+    }
+
+    let path = dataRoot;
+    await ensureDirectory(path);
+    for (const part of ["projects", projectId, kind, id]) {
+      path = join(path, part);
+      await ensureDirectory(path);
+    }
+    return path;
+  }
+
+  return {
+    candidateDirectory: (projectId: string, jobId: string) =>
+      directory(projectId, "candidates", jobId),
+    versionDirectory: (projectId: string, versionId: string) =>
+      directory(projectId, "versions", versionId),
+    async createCandidateFile(
+      projectId: string,
+      jobId: string,
+      relativePath: string,
+      content: string,
+    ) {
+      const parts = relativePath.split("/");
+      if (
+        parts.some(
+          (part) =>
+            !part || part === "." || part === ".." || /[\\:\0]/.test(part),
+        )
+      ) {
+        throw new Error("候选文件路径无效");
+      }
+      let path = await directory(projectId, "candidates", jobId);
+      for (const part of parts.slice(0, -1)) {
+        path = join(path, part);
+        await ensureDirectory(path);
+      }
+      // Exclusive creation also rejects existing links at the destination.
+      await writeFile(join(path, parts.at(-1)!), content, {
+        flag: "wx",
+        mode: 0o600,
+      });
+    },
+  };
+}

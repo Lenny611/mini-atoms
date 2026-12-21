@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Guest {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  projects  Project[]
+
+  @@map("guests")
+}
+
+model Project {
+  id                 String    @id @default(uuid())
+  guestId            String    @map("guest_id")
+  guest              Guest     @relation(fields: [guestId], references: [id])
+  name               String
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  publishedVersionId String?   @map("published_version_id")
+  publishedVersion   Version?  @relation("Published", fields: [id, publishedVersionId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
+  messages           Message[]
+  jobs               Job[]
+  versions           Version[]
+
+  @@index([guestId, updatedAt])
+  @@map("projects")
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  projectId String   @map("project_id")
+  project   Project  @relation(fields: [projectId], references: [id])
+  role      String
+  content   String
+  version   Int?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([projectId, createdAt])
+  @@map("messages")
+}
+
+model Job {
+  id            String     @id @default(uuid())
+  projectId     String     @map("project_id")
+  project       Project    @relation(fields: [projectId], references: [id])
+  status        String
+  stage         String
+  progress      Int        @default(0)
+  reason        String?
+  baseVersionId String?    @map("base_version_id")
+  baseVersion   Version?   @relation("Base", fields: [projectId, baseVersionId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+  output        Version?   @relation("Output")
+  usageLogs     UsageLog[]
+
+  @@unique([projectId, id])
+  @@index([status, createdAt])
+  @@map("jobs")
+}
+
+model Version {
+  id          String    @id @default(uuid())
+  projectId   String    @map("project_id")
+  project     Project   @relation(fields: [projectId], references: [id])
+  number      Int
+  jobId       String    @map("job_id")
+  job         Job       @relation("Output", fields: [projectId, jobId], references: [projectId, id])
+  sourcePath  String    @map("source_path")
+  distPath    String    @map("dist_path")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  publishedBy Project[] @relation("Published")
+  basedJobs   Job[]     @relation("Base")
+
+  @@unique([projectId, jobId])
+  @@unique([projectId, id])
+  @@unique([projectId, number])
+  @@map("versions")
+}
+
+model UsageLog {
+  id           String   @id @default(uuid())
+  projectId    String   @map("project_id")
+  jobId        String   @map("job_id")
+  job          Job      @relation(fields: [projectId, jobId], references: [projectId, id])
+  stage        String
+  model        String
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+  totalTokens  Int?     @map("total_tokens")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([projectId, jobId])
+  @@map("usage_logs")
+}

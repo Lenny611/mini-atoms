@@ -26,6 +26,8 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 
 [Next.js 全栈工程](docs/decisions/001-platform-architecture.md)承载工作台、后端 API 和 Agent 执行流程。工作台接收用户需求，展示项目、版本和应用预览。平台负责提供默认模型、按应用限制额度并统计消耗。Agent 与平台后端共用运行环境，部署时需核对长任务与请求时限是否相容。
 
+平台界面采用 shadcn/ui、Tailwind CSS 和 Lucide React。服务端通过 Prisma 访问 SQLite，使用 Zod 校验接口数据和模型输出。依赖边界见[平台开发决策](docs/decisions/010-platform-development.md)。
+
 ### 模型调用与生成策略
 
 平台服务端通过 [OpenAI Node.js SDK](docs/decisions/005-model-access.md) 非流式调用 DeepSeek V4.1 Flash 的 Chat Completions 接口。正常流程先规划，再生成业务文件。按[两套 JSON 协议](docs/decisions/007-json-output.md)，第一次返回摘要及文件操作计划，第二次返回变更文件的完整内容，修复时复用第二套协议。规划、首次生成、复杂修改和自动修复开启思考，简单样式修改的代码生成关闭思考。

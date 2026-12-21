@@ -41,6 +41,12 @@ mini-atoms 是一个用自然语言创建和修改 Web 应用的平台。用户�
 
 浏览器本地保存的是账目等应用业务数据。清除站点数据可能导致记录丢失。首版不提供业务数据的云端备份、跨设备同步或多人共享。首版本地运行采用 SQLite 存平台数据、本地文件系统存源码快照、工作台按项目代理 localStorage 读写。详见[固定模板与本地运行方案](docs/decisions/008-template-and-local-runtime.md)。
 
+## 平台开发规范
+
+- [通用规范](docs/standards/common.md)规定复用顺序、共享类型和提交前检查。
+- [前端规范](docs/standards/frontend.md)说明 shadcn/ui、Tailwind CSS 和 Lucide React 的使用及工作台状态管理。
+- [后端规范](docs/standards/backend.md)说明 Prisma、SQLite 和 Zod 的职责、业务接口与后台任务约定。
+
 ## 开发文档
 
 - [前端布局与实现说明](docs/design/README.md)包含首页和工作台设计图、交互流程与验收场景。

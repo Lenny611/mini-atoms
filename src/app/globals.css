@@ -1,1 +1,24 @@
 @import "tailwindcss" source("../");
+
+@theme {
+  --color-primary: #3655ed;
+  --color-primary-foreground: white;
+  --color-ring: #4865ff;
+  --color-background: white;
+  --color-input: #d4d6dd;
+  --color-accent: #e9eaed;
+  --color-accent-foreground: #111521;
+  --color-muted-foreground: #727783;
+  --color-destructive: #bb3232;
+  --color-secondary: #eff1f5;
+  --color-secondary-foreground: #202431;
+}
+
+body {
+  color: #111521;
+  font-family: Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+button:enabled {
+  cursor: pointer;
+}

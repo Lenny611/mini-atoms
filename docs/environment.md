@@ -27,7 +27,7 @@ npm run dev
 
 以后打开新终端时，先运行 `nvm use`，再运行 `npm run dev`。如果终端仍显示 Node.js 18，用 `node -v` 和 `npm -v` 确认当前环境。依赖锁文件变更后重新执行 `npm ci`。
 
-默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。P1 根页面仅显示 mini-atoms，启动无需模型密钥或数据库。按 Ctrl+C 停止服务。
+默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。P2 首页启动无需模型密钥或数据库。后端未接通时，应用列表显示加载失败和重试入口。按 Ctrl+C 停止服务。
 
 ## 常用命令
 
@@ -39,6 +39,10 @@ npm run dev
 | `npm run typecheck` | 生成 Next.js 路由类型并运行 TypeScript 检查 |
 | `npm run build` | 构建生产版本 |
 | `npm start` | 启动已完成构建的生产版本 |
+
+## 首页浏览器测试
+
+先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。接口未实现时，失败路径测试会保存截图到 test-results/home.png。
 
 ## 兼容性说明
 

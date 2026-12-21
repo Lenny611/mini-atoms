@@ -9,3 +9,6 @@ next-env.d.ts
 !.env.example
 *.log
 /data/
+
+/test-results/
+/playwright-report/

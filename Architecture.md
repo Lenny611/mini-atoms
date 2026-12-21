@@ -1,6 +1,6 @@
 # mini-atoms 架构说明
 
-本文描述首版目标架构。已采纳的技术选择见[决策记录](docs/decisions/)。当前已实现首页、工作台、前端任务轮询、预览切换逻辑和 [B1 存储与游客服务](docs/plans/002-backend.md)，项目 API、后台生成与发布流程尚未实现，下图表示职责和数据流，不规定进程数量或部署拓扑。
+本文描述首版目标架构。已采纳的技术选择见[决策记录](docs/decisions/)。当前已实现首页、工作台、前端任务轮询、预览切换逻辑以及 [B1–B2 存储、游客与项目 API](docs/plans/002-backend.md)。后台生成与发布流程尚未实现，下图表示职责和数据流，不规定进程数量或部署拓扑。
 
 ## 系统边界
 
@@ -27,6 +27,12 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 [Next.js 全栈工程](docs/decisions/001-platform-architecture.md)承载工作台、后端 API 和 Agent 执行流程。工作台接收用户需求，展示项目、版本和应用预览。平台负责提供默认模型、按应用限制额度并统计消耗。Agent 与平台后端共用运行环境，部署时需核对长任务与请求时限是否相容。
 
 平台界面采用 shadcn/ui、Tailwind CSS 和 Lucide React。服务端通过 Prisma 访问 SQLite，使用 Zod 校验接口数据和模型输出。依赖边界见[平台开发决策](docs/decisions/010-platform-development.md)。
+
+### 已接入的项目接口
+
+首页通过 `GET /api/projects` 查询当前游客的项目，首次提交用 `POST /api/projects`，追加用 `POST /api/projects/:id/jobs`。受理事务保存首建项目或检查已有项目归属和活动任务，再保存用户消息和排队任务。提交成功返回 202 和项目、任务标识。已有活动任务时返回 409。项目不存在和无权访问统一返回 404。
+
+工作台通过 `GET /api/projects/:id` 读取对话、活动任务、最近终态和当前发布版本。B2 只产生排队任务。下面的模型调用、后台执行与发布流程属于后续阶段。
 
 ### 模型调用与生成策略
 
@@ -63,7 +69,7 @@ Agent 基于[多文件模板](docs/decisions/002-generated-app-architecture.md)�
 | 模型额度与消耗 | 平台按应用限制和统计 | 计量单位、限额和失败调用的计算规则 |
 | 账目等业务记录 | 生成应用保存在当前浏览器，重新打开可读，不同项目相互隔离 | localStorage 数据结构变更时的兼容策略 |
 
-**游客归属。** [游客凭据](docs/decisions/011-guest-identity.md)有效期 30 天，重新访问时续期。项目查询和消息写入都由服务端按游客限定范围，B2 接入 Route Handlers 后联调。
+**游客归属。** [游客凭据](docs/decisions/011-guest-identity.md)有效期 30 天，重新访问时续期。项目查询和消息写入都由服务端按游客限定范围，B2 已接入 Route Handlers 并完成跨游客读写验证。
 
 **数据隔离。** 工作台按项目代理浏览器存储，版本号只用于选择构建产物。候选验证使用独立的测试数据。
 

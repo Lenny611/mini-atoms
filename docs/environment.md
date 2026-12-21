@@ -29,7 +29,7 @@ npm run dev
 
 以后打开新终端时，先运行 `nvm use`，再运行 `npm run dev`。如果终端仍显示 Node.js 18，用 `node -v` 和 `npm -v` 确认当前环境。依赖锁文件变更后重新执行 `npm ci`。
 
-默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。P2 首页启动无需模型密钥或数据库。后端未接通时，应用列表显示加载失败和重试入口。按 Ctrl+C 停止服务。
+默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。B2 需要先完成 SQLite 迁移，无需模型密钥。新游客看到空列表，提交后任务停留在等待执行阶段。按 Ctrl+C 停止服务。
 
 ## B1 本地存储
 
@@ -53,7 +53,7 @@ Prisma 和 @prisma/client 使用 6.19.3。首次安装和更新依赖后生成�
 
 ## 首页与工作台浏览器测试
 
-先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。接口未实现时，失败路径测试会保存截图到 test-results/home.png 和 test-results/workspace.png。
+先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。测试自动迁移独立临时库并在结束后清理。开发服务串行运行测试，生产构建并行运行。空列表、排队工作台和未知项目截图分别保存到 `test-results/home.png`、`test-results/b2-workspace.png` 和 `test-results/workspace.png`。
 
 先执行 `npm run build`，再运行 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 npm run test:e2e` 可复验生产构建。
 

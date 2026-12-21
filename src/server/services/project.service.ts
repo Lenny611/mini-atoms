@@ -1,4 +1,5 @@
-import type { Prisma } from "@prisma/client";
+import { createProjectInput } from "../../shared/schemas/projects";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 export function createProject(
   db: Prisma.TransactionClient,
@@ -29,5 +30,123 @@ export function appendMessage(
   return db.project.update({
     where: { id: projectId, guestId },
     data: { messages: { create: { role, content } } },
+  });
+}
+
+const activeStatuses = ["queued", "running"];
+
+export function listProjects(db: Prisma.TransactionClient, guestId: string) {
+  return db.project.findMany({
+    where: { guestId },
+    select: { id: true, name: true },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+  });
+}
+
+export async function getProjectDetails(
+  db: Prisma.TransactionClient,
+  guestId: string,
+  projectId: string,
+) {
+  const project = await db.project.findUnique({
+    where: { id: projectId, guestId },
+    select: {
+      id: true,
+      name: true,
+      publishedVersionId: true,
+      messages: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, role: true, content: true, version: true },
+      },
+      jobs: {
+        // At most one active job, always newer than the last completed job.
+        orderBy: { createdAt: "desc" },
+        take: 2,
+        select: {
+          id: true,
+          status: true,
+          progress: true,
+          stage: true,
+          reason: true,
+          output: { select: { id: true } },
+        },
+      },
+    },
+  });
+  if (!project) return null;
+
+  const { messages, jobs, ...details } = project;
+  const active = jobs.find((job) => activeStatuses.includes(job.status));
+  const last = jobs.find(
+    (job) => job.status === "succeeded" || job.status === "failed",
+  );
+  const lastJob =
+    last?.status === "failed"
+      ? {
+          id: last.id,
+          status: last.status,
+          reason: last.reason || "任务已停止。",
+        }
+      : last?.output
+        ? { id: last.id, status: last.status, versionId: last.output.id }
+        : null;
+  return {
+    ...details,
+    messages: messages.map(({ version, ...message }) =>
+      version === null ? message : { ...message, version },
+    ),
+    activeJob: active
+      ? { id: active.id, progress: active.progress, stage: active.stage }
+      : null,
+    lastJob,
+  };
+}
+
+class PromptError extends Error {
+  constructor(readonly code: "PROJECT_NOT_FOUND" | "JOB_ACTIVE") {
+    super(code);
+  }
+}
+
+export function acceptPrompt(
+  db: PrismaClient,
+  guestId: string,
+  prompt: string,
+  projectId?: string,
+) {
+  const { prompt: content } = createProjectInput.parse({ prompt });
+  return db.$transaction(async (tx) => {
+    const project =
+      projectId === undefined
+        ? await createProject(
+            tx,
+            guestId,
+            Array.from(content.split(/\r?\n/, 1)[0]).slice(0, 24).join(""),
+          )
+        : await tx.project.findUnique({
+            where: { id: projectId, guestId },
+            select: { id: true, publishedVersionId: true },
+          });
+    if (!project) throw new PromptError("PROJECT_NOT_FOUND");
+    if (
+      projectId !== undefined &&
+      (await tx.job.findFirst({
+        where: { projectId: project.id, status: { in: activeStatuses } },
+        select: { id: true },
+      }))
+    )
+      throw new PromptError("JOB_ACTIVE");
+
+    await appendMessage(tx, guestId, project.id, "user", content);
+    const job = await tx.job.create({
+      data: {
+        projectId: project.id,
+        baseVersionId: project.publishedVersionId,
+        status: "queued",
+        stage: "等待执行",
+      },
+      select: { id: true },
+    });
+    return { projectId: project.id, jobId: job.id };
   });
 }

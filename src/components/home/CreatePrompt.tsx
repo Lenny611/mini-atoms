@@ -14,7 +14,16 @@ export function CreatePrompt() {
   const router = useRouter();
   const client = useQueryClient();
   const create = useMutation({
-    mutationFn: createProject,
+    mutationFn: async (prompt: string) => {
+      // A first visit can still be receiving its guest cookie from the list.
+      const list = client
+        .getQueryCache()
+        .find({ queryKey: projectsQuery.queryKey });
+      if (list?.state.fetchStatus === "fetching") {
+        await list.promise?.catch(() => undefined);
+      }
+      return createProject(prompt);
+    },
     ...promptMutationOptions,
     onSuccess: ({ projectId }) => {
       void client.invalidateQueries({

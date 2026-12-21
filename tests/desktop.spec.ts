@@ -18,6 +18,7 @@ for (const [width, height] of [
     };
     await page.goto("/");
     await expect(page.getByText("游客")).toBeVisible();
+    await expect(page.getByText("暂无应用")).toBeVisible();
     const form = page.locator("form");
     const box = await form.boundingBox();
     const sidebar = await page.getByRole("complementary").boundingBox();

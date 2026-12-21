@@ -34,12 +34,12 @@ mini-atoms 是一个用自然语言创建和修改 Web 应用的平台。用户�
 | --- | --- | --- |
 | mini-atoms 平台 | Next.js、React、TypeScript，后端使用 Route Handlers，Agent 使用 TypeScript | [平台架构](docs/decisions/001-platform-architecture.md) |
 | 用户生成的应用 | React + TypeScript 多文件纯前端应用，使用 React Hooks 和浏览器本地存储 | [生成应用架构](docs/decisions/002-generated-app-architecture.md) |
-| 工作台预览 | Vite 开发服务器提供预览地址，工作台通过 iframe 嵌入应用 | [应用预览](docs/decisions/003-app-preview.md) |
+| 工作台预览 | Vite Build 编译，Next.js 单端口提供版本化资源，工作台右侧通过受限 iframe 内嵌应用 | [应用预览](docs/decisions/009-single-port-preview.md) |
 | 模型接入 | OpenAI Node.js SDK 直连 DeepSeek V4.1 Flash，非流式，按任务切换思考模式 | [调用方式对比](docs/decisions/005-model-access.md) |
 | 代码生成 | 固定模板、分阶段生成、文件级增量修改 | [策略对比与模板建议](docs/decisions/006-code-generation.md) |
 | 模型输出 | JSON Output，文件规划与代码生成两套协议 | [格式对比与协议示例](docs/decisions/007-json-output.md) |
 
-浏览器本地保存的是账目等应用业务数据。清除站点数据可能导致记录丢失。首版不提供业务数据的云端备份、跨设备同步或多人共享。平台如何保存源码、项目和版本仍待确定。
+浏览器本地保存的是账目等应用业务数据。清除站点数据可能导致记录丢失。首版不提供业务数据的云端备份、跨设备同步或多人共享。首版本地运行采用 SQLite 存平台数据、本地文件系统存源码快照、工作台按项目代理 localStorage 读写。详见[固定模板与本地运行方案](docs/decisions/008-template-and-local-runtime.md)。
 
 ## 开发文档
 

@@ -27,7 +27,7 @@
   "summary": "将按钮改为蓝色，保留点击行为",
   "files": [
     {"path": "src/App.tsx", "action": "modify", "description": "引入按钮样式"},
-    {"path": "src/button.css", "action": "create", "description": "设置按钮背景和文字颜色"}
+    {"path": "src/components/button.css", "action": "create", "description": "设置按钮背景和文字颜色"}
   ]
 }
 ```
@@ -41,8 +41,8 @@
 ```json
 {
   "files": [
-    {"path": "src/App.tsx", "content": "import './button.css'\nexport default function App() { return <button onClick={() => alert('已点击')}>点击</button> }"},
-    {"path": "src/button.css", "content": "button { background: #185abc; color: white; }"}
+    {"path": "src/App.tsx", "content": "import './components/button.css'\nexport default function App() { return <button onClick={() => alert('已点击')}>点击</button> }"},
+    {"path": "src/components/button.css", "content": "button { background: #185abc; color: white; }"}
   ]
 }
 ```

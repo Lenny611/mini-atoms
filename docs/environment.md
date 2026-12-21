@@ -40,9 +40,9 @@ npm run dev
 | `npm run build` | 构建生产版本 |
 | `npm start` | 启动已完成构建的生产版本 |
 
-## 首页浏览器测试
+## 首页与工作台浏览器测试
 
-先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。接口未实现时，失败路径测试会保存截图到 test-results/home.png。
+先停止占用 3000 端口的开发服务。已安装 Google Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`。测试会临时启动本地服务。默认使用 Playwright Chromium，可先运行 `npx playwright install chromium` 再执行 `npm run test:e2e`。接口未实现时，失败路径测试会保存截图到 test-results/home.png 和 test-results/workspace.png。
 
 ## 兼容性说明
 

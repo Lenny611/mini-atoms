@@ -1,6 +1,6 @@
 # 001 · 首页和工作台前端实施计划
 
-**状态** P1、P2 已完成，P3–P5 尚未开始。依据[已确认布局](../design/README.md)、[通用规范](../standards/common.md)和[前端规范](../standards/frontend.md)。
+**状态** P1–P3 前端已实现，P4、P5 待开展，真实项目行为待联调。依据[已确认布局](../design/README.md)、[通用规范](../standards/common.md)和[前端规范](../standards/frontend.md)。
 
 ## 本轮目标
 
@@ -64,7 +64,7 @@ npm run dev
 | 阶段 | 验收方式与通过标准 | 验收结果 |
 | --- | --- | --- |
 | P2 首页和共享输入 | 对照[首页设计稿](../design/home.png)检查游客侧栏、居中输入框和发送按钮。键盘测试空白拦截、中文选词及防重复提交 | 2026-12-22 前端通过，见[实测截图](p2-home.png)。项目创建和跳转待联调 |
-| P3 工作台 | 对照[工作台设计稿](../design/workspace.png)检查返回入口、对话独立滚动、固定输入框及右侧预览区域。无预览地址时不加载 iframe | 待验证，尚未开发 |
+| P3 工作台 | 对照[工作台设计稿](../design/workspace.png)检查返回入口、对话独立滚动、固定输入框及右侧预览区域。无预览地址时不加载 iframe | 2026-12-22 无项目状态通过，见[实测截图](p3-workspace.png)。长对话和真实预览待联调 |
 | P4 接口与状态 | 观察网络请求和界面。请求失败可重试且保留输入。真实任务仅在活跃时轮询，刷新不重复提交，切换成功后才显示 100% | 待验证，任务与版本切换依赖后端联调 |
 | P5 前端自测 | 重跑 `npm run check` 和 `npm run build`，按下方清单实测可达页面，记录截图、问题及待联调项 | 待验证，P1 检查结果不替代本阶段验收 |
 
@@ -76,6 +76,13 @@ npm run dev
 - Playwright 两项测试通过。检查空白拦截、中文输入法组合事件、Shift+Enter 换行、列表失败重试、连续点击仅发送一次请求，以及提交失败保留草稿。中文组合事件通过浏览器事件测试，未人工切换系统输入法。
 - 当前 GET /api/projects 返回 404，侧栏显示重试入口。客户端暂按 GET 返回项目数组、POST 接收 prompt 并返回 projectId 和 jobId 的业务响应实现。真实空列表、项目创建成功和跳转需要后端与 P3 联调。
 - npm run check 和 npm run build 通过。复验命令见[开发环境](../environment.md)。
+
+### P3 · 工作台验收记录（2026-12-22）
+
+- Chrome 1440 × 900 访问 `/workspace/unknown`，检查左侧对话栏、固定输入框和右侧预览布局。项目请求返回 404 时，可重试或返回首页，输入禁用，不加载 iframe。刷新未产生提交请求。
+- `npm run check`、`npm run build` 通过。Playwright 共 3 项通过，含首页回归 2 项。
+- 前端暂按 GET /api/projects/{projectId} 获取项目、消息、activeJob 和 publishedVersionId，POST /api/projects/{projectId}/jobs 追加需求。接口路径与字段待后端联调确认。
+- 未使用模拟数据。长对话滚动、实际消息提交和已有版本交互待真实项目验证。活动任务轮询和预览就绪后切换属于 P4。
 
 ## 功能验收清单
 

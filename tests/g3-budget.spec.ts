@@ -21,7 +21,7 @@ import { claimNextJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
 import { createTestDatabase } from "./helpers/database";
 
-test("G3 五轮工具调用保持消息配对，末轮关闭工具，历史仅在当前会话内", async () => {
+test("G3 五轮工具调用保持消息配对，按执行次数限制工具，历史仅在当前会话内", async () => {
   const tools = createReadTools(resolve("templates/react"), {
     "SPEC.md": "行星切换",
   });
@@ -29,25 +29,26 @@ test("G3 五轮工具调用保持消息配对，末轮关闭工具，历史仅�
     { role: "user", content: "切换行星" },
   ];
   for (let i = 0; i < 5; i++) {
-    expect(toolRoundInput(messages, i).tools).toHaveLength(3);
+    expect(toolRoundInput(messages, i * 2).tools).toHaveLength(3);
     const calls = ["SPEC.md", "src/App.tsx"].map((path, n) => ({
       id: i + "-" + n,
       type: "function" as const,
       function: { name: "read_file", arguments: JSON.stringify({ path }) },
     }));
-    const round = await executeReadRound(tools, calls, null, messages, i + 1);
+    const round = await executeReadRound(tools, calls, null, messages, i * 2);
     expect(
       round.messages.slice(1).map((m) => m.role === "tool" && m.tool_call_id),
     ).toEqual(calls.map((c) => c.id));
     messages.push(...round.messages);
     const body = buildToolRequest({
-      ...toolRoundInput(messages, i + 1),
+      ...toolRoundInput(messages, (i + 1) * 2),
       maxTokens: 16384,
     });
     expect(remainingInput(body)).toBeGreaterThanOrEqual(0);
   }
   expect(messages).toHaveLength(16);
-  expect(toolRoundInput(messages, 5).tools).toBeUndefined();
+  expect(toolRoundInput(messages, 10).tools).toHaveLength(3);
+  expect(toolRoundInput(messages, 15).tools).toBeUndefined();
   expect(
     toolRoundInput([{ role: "user", content: "新会话" }], 0).messages,
   ).toHaveLength(1);

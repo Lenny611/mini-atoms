@@ -20,7 +20,7 @@ function call(id: string, name: string, args: object) {
   };
 }
 
-test("R0 五轮八次读取后关闭工具，记录三次空正文和原始错误分支", async () => {
+test("R0 五轮八次读取后仍可调用工具，记录三次空正文和原始错误分支", async () => {
   const { db, url, dispose } = await createTestDatabase();
   const dataRoot = dirname(fileURLToPath(url));
   const env = process.env;
@@ -44,10 +44,10 @@ test("R0 五轮八次读取后关闭工具，记录三次空正文和原始错�
       ],
       [read("3", "src/utils/books.ts"), read("4", "src/storage.ts")],
       [
-        read("5", "/private-file"),
+        read("7", "SPEC.md"),
         call("6", "search_files", { query: "private-query" }),
       ],
-      [read("7", "SPEC.md")],
+      [read("5", "/private-file")],
       [read("8", "SPEC.md")],
     ];
     process.env = {
@@ -91,7 +91,7 @@ test("R0 五轮八次读取后关闭工具，记录三次空正文和原始错�
     const results = JSON.parse(requests[5]).messages.filter(
       (m: { role: string }) => m.role === "tool",
     );
-    for (const message of results.slice(0, 5))
+    for (const message of [...results.slice(0, 4), results[6]])
       expect(JSON.parse(message.content)).toEqual({
         ok: false,
         error: "NOT_FOUND",
@@ -103,7 +103,7 @@ test("R0 五轮八次读取后关闭工具，记录三次空正文和原始错�
     expect(logs).toHaveLength(8);
     logs.forEach((row, i) =>
       expect(row).toMatchObject({
-        toolsEnabled: i < 5,
+        toolsEnabled: true,
         requestChars: requests[i].length,
         round: Math.min(6, i + 1),
         attempt: Math.max(1, i - 4),
@@ -128,9 +128,9 @@ test("R0 五轮八次读取后关闭工具，记录三次空正文和原始错�
         path: "src/storage.ts",
         failureReason: "TEMPLATE_HIDDEN",
       },
-      { failureReason: "INVALID_PATH" },
-      { name: "search_files", newInformation: false },
       { targetType: "document", newInformation: true, paginated: false },
+      { name: "search_files", newInformation: false },
+      { failureReason: "INVALID_PATH" },
       { targetType: "document", newInformation: false, paginated: false },
     ]);
     expect(logs.slice(5)).toMatchObject(

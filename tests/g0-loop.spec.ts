@@ -16,10 +16,10 @@ import { claimNextJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
 import { createTestDatabase } from "./helpers/database";
 
-test("G0.2 每次请求包含完整输入并限制轮数，最后一次关闭工具", () => {
-  const request = (round: number, text: string) =>
+test("G0.2 每次请求包含完整输入，用尽调用次数后关闭工具", () => {
+  const request = (used: number, text: string) =>
     buildToolRequest({
-      ...toolRoundInput([{ role: "user", content: text }], round),
+      ...toolRoundInput([{ role: "user", content: text }], used),
       maxTokens: 16384,
     });
   const first = request(0, "");
@@ -33,8 +33,8 @@ test("G0.2 每次请求包含完整输入并限制轮数，最后一次关闭工
     "read_file",
     "search_files",
   ]);
-  expect(request(4, "").tools).toBeDefined();
-  expect(request(5, "")).not.toHaveProperty("tools");
+  expect(request(14, "").tools).toBeDefined();
+  expect(request(15, "")).not.toHaveProperty("tools");
   const room = 32000 - JSON.stringify(first).length;
   expect(() => request(0, "x".repeat(room))).not.toThrow();
   expect(() => request(0, "x".repeat(room + 1))).toThrow("输入限制");

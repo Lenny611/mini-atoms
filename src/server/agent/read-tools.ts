@@ -55,11 +55,16 @@ function page(next?: number) {
     : { ok: true as const, truncated: true, nextCursor: String(next) };
 }
 
+type Span = { line: number; start: number; end: number };
+
 function readRange(
   source: string,
   args: z.infer<typeof schemas.read_file>,
   limit: number,
+  spans: Span[],
 ) {
+  // fitPage may retry with a smaller page. Track only the final page.
+  spans.length = 0;
   const lines = source.split(/\r?\n/);
   const start = args.startLine ?? 1;
   const end = Math.min(args.endLine ?? lines.length, lines.length);
@@ -75,6 +80,7 @@ function readRange(
       skip -= text.length;
       continue;
     }
+    const column = skip;
     text = text.slice(skip);
     skip = 0;
     const prefix = i + ": ";
@@ -83,6 +89,12 @@ function readRange(
     if (count === 300 || room < 2) break;
     let chunk = text.slice(0, room);
     if (/[\uD800-\uDBFF]$/.test(chunk)) chunk = chunk.slice(0, -1);
+    // Line labels and separators are formatting, not source coverage.
+    spans.push({
+      line: i,
+      start: column,
+      end: column + chunk.length - Number(chunk.endsWith("\n")),
+    });
     content += prefix + chunk;
     offset += chunk.length;
     count++;
@@ -195,6 +207,28 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
     return seen.size > before;
   }
 
+  // A task can read overlapping slices using different line and cursor offsets.
+  // Keep disjoint half-open intervals per line, without retaining the source.
+  const coverage = new Map<string, Span[]>();
+  function observeRead(path: string, spans: Span[]) {
+    let progress = false;
+    for (const span of spans) {
+      const key = JSON.stringify([path, span.line]);
+      const prior = coverage.get(key) ?? [];
+      if (prior.some((old) => old.start <= span.start && old.end >= span.end))
+        continue;
+      const remaining = prior.filter((old) => {
+        if (old.end < span.start || old.start > span.end) return true;
+        span.start = Math.min(span.start, old.start);
+        span.end = Math.max(span.end, old.end);
+        return false;
+      });
+      coverage.set(key, [...remaining, span]);
+      progress = true;
+    }
+    return progress;
+  }
+
   async function execute(
     name: string,
     args: unknown,
@@ -221,13 +255,11 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
         const file = input as z.infer<typeof schemas.read_file>;
         const source = files.get(target);
         if (source === undefined) return fail("NOT_FOUND");
+        const spans: Span[] = [];
         const result = fitPage(12000, maxChars, (n) =>
-          readRange(source, file, n),
+          readRange(source, file, n, spans),
         );
-        if (result.ok)
-          details.newInformation = observe([
-            [target, file.cursor, result.content],
-          ]);
+        if (result.ok) details.newInformation = observeRead(target, spans);
         return result;
       }
       const query =
@@ -239,7 +271,9 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
       );
       if (result.ok)
         details.newInformation = observe(
-          "entries" in result ? result.entries : result.matches,
+          "entries" in result
+            ? result.entries
+            : result.matches.map(({ path, line }) => [path, line]),
         );
       return result;
     } catch {

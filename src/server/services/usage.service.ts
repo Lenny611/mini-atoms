@@ -107,6 +107,7 @@ const toolDiagnostic = z.object({
   failureReason: category,
   paginated: z.boolean().optional(),
   newInformation: z.boolean().optional(),
+  executed: z.boolean().optional(),
   errorCode: category,
 });
 export type ToolDiagnostic = z.input<typeof toolDiagnostic>;
@@ -156,7 +157,19 @@ export function updateUsage(
     data: {
       errorCode: category.parse(details.errorCode),
       tools,
-      toolCount: tools?.length,
+      toolCount: tools?.filter((tool) => tool.executed !== false).length,
     },
   });
+}
+
+// A new session for the same task inherits the calls already charged to it.
+export async function taskToolCount(
+  db: Prisma.TransactionClient,
+  { projectId, jobId, taskId }: Task & { taskId: string },
+) {
+  const { _sum } = await db.usageLog.aggregate({
+    where: { projectId, jobId, taskId },
+    _sum: { toolCount: true },
+  });
+  return _sum.toolCount ?? 0;
 }

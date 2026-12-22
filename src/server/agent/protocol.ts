@@ -1,18 +1,40 @@
 import { z } from "zod";
 
 const nonBlank = z.string().regex(/\S/);
+const fileSchema = z.strictObject({
+  path: nonBlank,
+  action: z.enum(["create", "modify"]),
+  description: nonBlank,
+});
+
+const specSchema = z.strictObject({
+  goal: nonBlank,
+  interfaces: nonBlank,
+  design: nonBlank,
+});
+
+export function renderSpec(spec: z.infer<typeof specSchema>): string {
+  return `# 应用需求\n\n${spec.goal}\n\n## 接口约定\n\n${spec.interfaces}\n\n## 视觉与交互\n\n${spec.design}\n`;
+}
+
+export const taskSchema = z.strictObject({
+  id: nonBlank.refine((id) => id.trim() === id),
+  goal: nonBlank,
+  acceptance: z.array(nonBlank).min(1),
+  dependencies: z.array(nonBlank),
+  files: z.array(fileSchema).min(1).max(3),
+});
+
+export const taskPlanSchema = z.strictObject({
+  spec: specSchema.refine((spec) => renderSpec(spec).length <= 3000),
+  tasks: z.array(taskSchema).min(1),
+});
+
 const schemas = {
+  taskPlan: taskPlanSchema,
   plan: z.strictObject({
     summary: nonBlank,
-    files: z
-      .array(
-        z.strictObject({
-          path: nonBlank,
-          action: z.enum(["create", "modify"]),
-          description: nonBlank,
-        }),
-      )
-      .min(1),
+    files: z.array(fileSchema).min(1),
   }),
   code: z.strictObject({
     files: z
@@ -32,6 +54,8 @@ export type ModelOutput<K extends ModelOutputKind> = z.infer<
 >;
 
 export const MODEL_PROTOCOLS = {
+  taskPlan:
+    '只返回 JSON 对象，提供精简应用说明和有序任务，不输出代码、状态或额外字段。格式示例：{"spec":{"goal":"按顺序浏览八大行星","interfaces":"src/utils/planets.ts 命名导出 planets，类型为 string[]","design":"深色背景，点击下一站切换行星"},"tasks":[{"id":"T1","goal":"定义行星数据","acceptance":["八颗行星按距太阳由近到远排列"],"dependencies":[],"files":[{"path":"src/utils/planets.ts","action":"create","description":"行星名称列表"}]},{"id":"T2","goal":"展示并切换行星","acceptance":["点击下一站后显示下一颗行星"],"dependencies":["src/utils/planets.ts"],"files":[{"path":"src/App.tsx","action":"modify","description":"行星漫游界面"}]}]}',
   plan: '只返回 JSON 对象，概括需求并列出相对路径、文件操作和职责。新增用 create，修改已有文件用 modify。格式示例：{"summary":"更新按钮颜色","files":[{"path":"src/styles.css","action":"modify","description":"将按钮改为蓝色"}]}',
   code: '只返回 JSON 对象。按相对路径提供每个变更文件的完整内容，保留原有功能。不要返回补丁、解释或 Markdown 代码块。格式示例：{"files":[{"path":"src/styles.css","content":"button { background: #185abc; }"}]}',
 } satisfies Record<ModelOutputKind, string>;

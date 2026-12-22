@@ -20,7 +20,14 @@ type ModelCall = {
 
 type PlanCall = ModelCall & {
   stage: "plan";
+  protocol?: "plan";
   validate?: (plan: ModelOutput<"plan">) => void;
+};
+
+type TaskPlanCall = ModelCall & {
+  stage: "plan";
+  protocol: "taskPlan";
+  validate: (plan: ModelOutput<"taskPlan">) => void;
 };
 
 type CodeCall = ModelCall & {
@@ -47,9 +54,16 @@ export function callModel(
   db: PrismaClient,
   call: CodeCall,
 ): Promise<ModelOutput<"code">>;
-export async function callModel(db: PrismaClient, call: PlanCall | CodeCall) {
+export function callModel(
+  db: PrismaClient,
+  call: TaskPlanCall,
+): Promise<ModelOutput<"taskPlan">>;
+export async function callModel(
+  db: PrismaClient,
+  call: PlanCall | TaskPlanCall | CodeCall,
+) {
   const { projectId, jobId, stage, prompt } = call;
-  const kind = stage === "plan" ? "plan" : "code";
+  const kind = call.stage === "plan" ? (call.protocol ?? "plan") : "code";
   const system = MODEL_PROTOCOLS[kind];
   const limits = modelLimits();
   let feedback = "";
@@ -70,6 +84,11 @@ export async function callModel(db: PrismaClient, call: PlanCall | CodeCall) {
           const content = choice?.message?.content ?? null;
           const finish = choice?.finish_reason ?? "";
           if (call.stage === "plan") {
+            if (call.protocol === "taskPlan") {
+              const plan = parseModelOutput("taskPlan", content, finish);
+              call.validate(plan);
+              return plan;
+            }
             const plan = parseModelOutput("plan", content, finish);
             call.validate?.(plan);
             return plan;
@@ -84,7 +103,7 @@ export async function callModel(db: PrismaClient, call: PlanCall | CodeCall) {
       if (wait === null) throw error;
       if (error instanceof ModelOutputError) {
         feedback =
-          kind === "plan"
+          stage === "plan"
             ? "\n上次输出校验未通过。请核对 JSON 结构、允许的文件路径和文件是否已存在。"
             : "\n上次输出校验未通过。请严格按计划返回 JSON，逐个文件提供非空完整源码，不要遗漏、重复或增加文件。";
       }

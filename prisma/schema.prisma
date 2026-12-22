@@ -61,6 +61,7 @@ model Job {
   updatedAt     DateTime   @updatedAt @map("updated_at")
   output        Version?   @relation("Output")
   usageLogs     UsageLog[]
+  tasks         Task[]
 
   @@unique([projectId, id])
   @@index([status, createdAt])
@@ -109,4 +110,24 @@ model UsageLog {
 
   @@index([projectId, jobId])
   @@map("usage_logs")
+}
+
+model Task {
+  id           String    @id @default(uuid())
+  projectId    String    @map("project_id")
+  jobId        String    @map("job_id")
+  job          Job       @relation(fields: [projectId, jobId], references: [projectId, id])
+  taskId       String    @map("task_id")
+  order        Int       @map("task_order")
+  goal         String
+  acceptance   Json
+  dependencies Json
+  files        Json
+  status       String    @default("pending")
+  startedAt    DateTime? @map("started_at")
+  completedAt  DateTime? @map("completed_at")
+
+  @@unique([jobId, taskId])
+  @@unique([jobId, order])
+  @@map("tasks")
 }

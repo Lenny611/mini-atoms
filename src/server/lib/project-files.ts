@@ -1,4 +1,5 @@
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { join, resolve } from "node:path";
 
 // Never create descendants through an existing link, even within a project.
@@ -18,7 +19,7 @@ export function projectFiles(
 ) {
   async function directory(
     projectId: string,
-    kind: "candidates" | "versions",
+    kind: "candidates" | "versions" | "metadata",
     id: string,
     create = true,
   ) {
@@ -37,6 +38,38 @@ export function projectFiles(
   }
 
   return {
+    async createSpec(projectId: string, jobId: string, content: string) {
+      const path = join(
+        await directory(projectId, "metadata", jobId),
+        "SPEC.md",
+      );
+      const handle = await open(path, "wx", 0o600);
+      try {
+        await handle.writeFile(content);
+      } catch (error) {
+        await unlink(path);
+        throw error;
+      } finally {
+        await handle.close();
+      }
+      // Only the caller that exclusively created this file can roll it back.
+      return () => unlink(path);
+    },
+    async readSpec(projectId: string, jobId: string) {
+      const root = await directory(projectId, "metadata", jobId, false);
+      const handle = await open(
+        join(root, "SPEC.md"),
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.nlink !== 1)
+          throw new Error("无效的项目说明");
+        return await handle.readFile("utf8");
+      } finally {
+        await handle.close();
+      }
+    },
     candidateDirectory: (projectId: string, jobId: string) =>
       directory(projectId, "candidates", jobId),
     existingVersionDirectory: (projectId: string, versionId: string) =>

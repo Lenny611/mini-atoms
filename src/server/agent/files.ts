@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ModelOutputError, type ModelOutput } from "./protocol";
+import { ModelOutputError, taskPlanSchema, type ModelOutput } from "./protocol";
 
 export class FilePlanError extends ModelOutputError {
   constructor(message: string) {
@@ -149,5 +149,34 @@ export async function writeChanges(
         ? constants.O_TRUNC
         : constants.O_CREAT | constants.O_EXCL);
     await writeFile(target, content, { flag: flags, mode: 0o600 });
+  }
+}
+
+export function validateTaskPlan(
+  plan: ModelOutput<"taskPlan">,
+  sources: Record<string, string>,
+  isModification: boolean,
+): void {
+  if (!taskPlanSchema.safeParse(plan).success)
+    throw new FilePlanError("任务计划不符合协议");
+  const files = plan.tasks.flatMap((task) => task.files);
+  validatePlan({ summary: plan.spec.goal, files }, sources);
+  const targets = new Set(files.map(({ path }) => path));
+  if (!isModification && !targets.has("src/App.tsx"))
+    throw new FilePlanError("首次创建必须修改 src/App.tsx");
+
+  // An existing file scheduled for changes must be delivered before its consumers.
+  const available = new Set(
+    Object.keys(sources).filter((path) => writable(path) && !targets.has(path)),
+  );
+  const ids = new Set<string>();
+  for (const task of plan.tasks) {
+    if (ids.has(task.id)) throw new FilePlanError("任务编号重复");
+    ids.add(task.id);
+    for (const path of task.dependencies) {
+      if (!available.has(path))
+        throw new FilePlanError("依赖文件不存在或尚未交付");
+    }
+    for (const file of task.files) available.add(file.path);
   }
 }

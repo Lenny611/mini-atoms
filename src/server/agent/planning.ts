@@ -1,0 +1,96 @@
+import type { PrismaClient } from "@prisma/client";
+import { projectFiles } from "../lib/project-files";
+import { listTasks, saveTasks } from "../services/task.service";
+import { validateTaskPlan } from "./files";
+import { callModel } from "./model";
+import { taskPlanPrompt } from "./prompts";
+import { renderSpec, type ModelOutput } from "./protocol";
+
+type Scope = { projectId: string; jobId: string; dataRoot?: string };
+
+export async function planningBase(db: PrismaClient, scope: Scope) {
+  const { projectId, jobId, dataRoot } = scope;
+  const { baseVersion, project } = await db.job.findUniqueOrThrow({
+    where: { id: jobId, projectId, status: "running" },
+    select: {
+      project: { select: { publishedVersionId: true } },
+      baseVersion: {
+        select: {
+          id: true,
+          jobId: true,
+          job: {
+            select: { status: true, _count: { select: { tasks: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (
+    (baseVersion?.id ?? null) !== project.publishedVersionId ||
+    (baseVersion && baseVersion.job.status !== "succeeded")
+  )
+    throw new Error("规划基线已经失效");
+  // Versions published before G2 have no task rows or SPEC.
+  const previousSpec = baseVersion?.job._count.tasks
+    ? await projectFiles(dataRoot).readSpec(projectId, baseVersion.jobId)
+    : undefined;
+  return { isModification: !!baseVersion, previousSpec };
+}
+
+export async function persistPlan(
+  db: PrismaClient,
+  scope: Scope,
+  plan: ModelOutput<"taskPlan">,
+  sourceIndex: Record<string, string>,
+) {
+  const { projectId, jobId, dataRoot } = scope;
+  const { baseVersionId } = await db.job.findUniqueOrThrow({
+    where: { id: jobId, projectId, status: "running" },
+    select: { baseVersionId: true },
+  });
+  validateTaskPlan(plan, sourceIndex, baseVersionId !== null);
+  const rollback = await projectFiles(dataRoot).createSpec(
+    projectId,
+    jobId,
+    renderSpec(plan.spec),
+  );
+  try {
+    await saveTasks(db, { projectId, jobId }, plan.tasks);
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+}
+
+// The existing batch generator stays active until G4. G3 supplies the bounded index.
+export async function planTasks(
+  db: PrismaClient,
+  scope: Scope,
+  prompt: string,
+  sourceIndex: Record<string, string>,
+) {
+  const { isModification, previousSpec } = await planningBase(db, scope);
+  const plan = await callModel(db, {
+    projectId: scope.projectId,
+    jobId: scope.jobId,
+    stage: "plan",
+    protocol: "taskPlan",
+    prompt: taskPlanPrompt(prompt, sourceIndex, isModification, previousSpec),
+    validate: (result) => validateTaskPlan(result, sourceIndex, isModification),
+  });
+  await persistPlan(db, scope, plan, sourceIndex);
+}
+
+export async function taskDocuments(
+  db: PrismaClient,
+  scope: Scope & { taskId: string },
+) {
+  const { projectId, jobId, taskId, dataRoot } = scope;
+  const tasks = await listTasks(db, { projectId, jobId });
+  if (!tasks.some((task) => task.id === taskId && task.status === "running"))
+    throw new Error("当前子任务不可读取");
+  return {
+    "SPEC.md": await projectFiles(dataRoot).readSpec(projectId, jobId),
+    "plan.json": JSON.stringify({ tasks }, null, 2),
+  };
+}

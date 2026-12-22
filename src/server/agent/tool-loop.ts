@@ -6,6 +6,7 @@ import { runAttempt } from "./attempt";
 import { modelLimits } from "../lib/model-config";
 import { projectFiles } from "../lib/project-files";
 import type { ToolDiagnostic } from "../services/usage.service";
+import { taskDocuments } from "./planning";
 import { retryDelayMs } from "./model";
 import {
   MODEL_PROTOCOLS,
@@ -166,7 +167,10 @@ export async function runToolTask(db: PrismaClient, input: Input) {
               projectId,
               jobId,
             );
-            tools = createReadTools(candidate, documents ?? {});
+            tools = createReadTools(
+              candidate,
+              documents ?? (await taskDocuments(db, input)),
+            );
           }
           const result = await executeReadRound(
             tools,

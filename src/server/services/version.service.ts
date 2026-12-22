@@ -49,7 +49,13 @@ export async function publishVersion(
     await copyBuild(join(candidate, "dist"), distPath);
     return await db.$transaction(async (tx) => {
       await tx.job.update({
-        where: { id: jobId, projectId, baseVersionId, status: "running" },
+        where: {
+          id: jobId,
+          projectId,
+          baseVersionId,
+          status: "running",
+          tasks: { every: { status: "completed" } },
+        },
         data: { status: "succeeded", progress: 99, stage: "等待预览就绪" },
       });
       const latest = await tx.version.aggregate({

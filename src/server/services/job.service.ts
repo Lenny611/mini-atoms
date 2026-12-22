@@ -40,9 +40,16 @@ export async function updateProgress(
 // Only pass user-facing text here. Internal diagnostics stay in the worker.
 export async function stopJob(db: PrismaClient, jobId: string, reason: string) {
   if (!reason.trim()) throw new Error("请提供可公开的停止原因");
-  const { count } = await db.job.updateMany({
-    where: { id: jobId, status: "running" },
-    data: { status: "failed", reason: reason.trim() },
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.job.updateMany({
+      where: { id: jobId, status: "running" },
+      data: { status: "failed", reason: reason.trim() },
+    });
+    if (!count) return false;
+    await tx.task.updateMany({
+      where: { jobId, status: "running" },
+      data: { status: "failed" },
+    });
+    return true;
   });
-  return count === 1;
 }

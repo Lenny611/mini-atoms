@@ -32,6 +32,10 @@ npm run dev
 
 默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
 
+## G2 子任务持久化
+
+更新后执行 `npm run db:generate` 和 `npm run db:migrate`。使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- g2-` 验证规划、任务状态、私有文档和浏览器交互。测试使用临时数据库，不访问付费模型。历史 Job 不回填子任务。工作台在 G4 接入后才会写入新计划。
+
 ## G1 调用记录
 
 升级后运行 `npm run db:generate` 和 `npm run db:migrate`，重启已运行的 Worker 后生效。历史记录的新增字段保留空值。使用 `npm run test:backend -- --grep G1` 离线验证思考开关、错误分类及记录。默认开发库可用以下命令查看最近请求。

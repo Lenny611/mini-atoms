@@ -1,0 +1,9 @@
+ALTER TABLE "usage_logs" ADD COLUMN "task_id" TEXT;
+ALTER TABLE "usage_logs" ADD COLUMN "attempt" INTEGER;
+ALTER TABLE "usage_logs" ADD COLUMN "round" INTEGER;
+ALTER TABLE "usage_logs" ADD COLUMN "duration_ms" INTEGER;
+ALTER TABLE "usage_logs" ADD COLUMN "finish_reason" TEXT;
+ALTER TABLE "usage_logs" ADD COLUMN "reasoning_tokens" INTEGER;
+ALTER TABLE "usage_logs" ADD COLUMN "error_code" TEXT;
+ALTER TABLE "usage_logs" ADD COLUMN "tool_count" INTEGER;
+ALTER TABLE "usage_logs" ADD COLUMN "tools" JSONB;

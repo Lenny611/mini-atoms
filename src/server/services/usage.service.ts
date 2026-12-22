@@ -60,13 +60,86 @@ export function usageCounts(usage?: z.input<typeof tokenUsage> | null) {
   return { inputTokens, outputTokens, totalTokens };
 }
 
+// Only identifiers and structured counters belong in diagnostics. Never spread
+// the model response, error object or tool arguments into a database write.
+const category = z
+  .string()
+  .regex(/^[a-zA-Z0-9_]{1,64}$/)
+  .catch("UNKNOWN")
+  .nullish();
+const diagnostic = z.object({
+  taskId: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+    .catch("UNKNOWN")
+    .optional(),
+  attempt: count,
+  round: count,
+  durationMs: count,
+  finishReason: category,
+  errorCode: category,
+});
+const toolDiagnostic = z.object({
+  name: z
+    .string()
+    .transform((name) =>
+      ["list_files", "search_files", "read_file"].includes(name)
+        ? name
+        : "unknown",
+    ),
+  durationMs: z.int32().nonnegative(),
+  resultChars: z.int32().nonnegative(),
+  truncated: z.boolean(),
+  errorCode: category,
+});
+export type ToolDiagnostic = z.input<typeof toolDiagnostic>;
+
 export function recordUsage(
   db: Prisma.TransactionClient,
-  { projectId, jobId, stage, model }: Task & { stage: string; model: string },
-  usage?: z.input<typeof tokenUsage> | null,
+  {
+    projectId,
+    jobId,
+    stage,
+    model,
+    ...details
+  }: Task & { stage: string; model: string } & z.input<typeof diagnostic>,
+  usage?:
+    | (z.input<typeof tokenUsage> & {
+        completion_tokens_details?: { reasoning_tokens?: number | null } | null;
+      })
+    | null,
 ) {
-  // The composite foreign key enforces ownership even for late responses.
+  // Reasoning is already included in completion_tokens.
+  const reasoningTokens =
+    count.safeParse(usage?.completion_tokens_details?.reasoning_tokens).data ??
+    null;
   return db.usageLog.create({
-    data: { projectId, jobId, stage, model, ...usageCounts(usage) },
+    data: {
+      projectId,
+      jobId,
+      stage,
+      model,
+      ...diagnostic.parse(details),
+      ...usageCounts(usage),
+      reasoningTokens,
+    },
+  });
+}
+
+// Validation and tool execution finish after charging. Update the same attempt
+// without allowing a second charge or a change to its ownership.
+export function updateUsage(
+  db: Prisma.TransactionClient,
+  id: string,
+  details: { errorCode?: string | null; tools?: ToolDiagnostic[] },
+) {
+  const tools = toolDiagnostic.array().optional().parse(details.tools);
+  return db.usageLog.update({
+    where: { id },
+    data: {
+      errorCode: category.parse(details.errorCode),
+      tools,
+      toolCount: tools?.length,
+    },
   });
 }

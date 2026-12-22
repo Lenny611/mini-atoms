@@ -36,7 +36,24 @@ export const MODEL_PROTOCOLS = {
   code: '只返回 JSON 对象。按相对路径提供每个变更文件的完整内容，保留原有功能。不要返回补丁、解释或 Markdown 代码块。格式示例：{"files":[{"path":"src/styles.css","content":"button { background: #185abc; }"}]}',
 } satisfies Record<ModelOutputKind, string>;
 
+export type ModelOutputErrorCode =
+  | "OUTPUT_TRUNCATED"
+  | "UNEXPECTED_FINISH"
+  | "EMPTY_OUTPUT"
+  | "INVALID_JSON"
+  | "INVALID_SCHEMA"
+  | "FILE_MISMATCH"
+  | "TOOL_ERROR"
+  | "INVALID_OUTPUT";
+
 export class ModelOutputError extends Error {
+  constructor(
+    message: string,
+    readonly code: ModelOutputErrorCode = "INVALID_OUTPUT",
+  ) {
+    super(message);
+  }
+
   readonly name = "ModelOutputError";
 }
 
@@ -50,18 +67,22 @@ export function parseModelOutput(
   content: string | null,
   finishReason: string,
 ): ModelOutput<ModelOutputKind> {
-  if (finishReason === "length") throw new ModelOutputError("模型输出被截断");
-  if (finishReason !== "stop") throw new ModelOutputError("模型输出未正常结束");
-  if (!content?.trim()) throw new ModelOutputError("模型输出为空");
+  if (finishReason === "length")
+    throw new ModelOutputError("模型输出被截断", "OUTPUT_TRUNCATED");
+  if (finishReason !== "stop")
+    throw new ModelOutputError("模型输出未正常结束", "UNEXPECTED_FINISH");
+  if (!content?.trim())
+    throw new ModelOutputError("模型输出为空", "EMPTY_OUTPUT");
 
   // JSON and validation errors can contain source text. Never propagate them.
   let value: unknown;
   try {
     value = JSON.parse(content);
   } catch {
-    throw new ModelOutputError("模型输出不是有效 JSON");
+    throw new ModelOutputError("模型输出不是有效 JSON", "INVALID_JSON");
   }
   const result = schemas[kind].safeParse(value);
-  if (!result.success) throw new ModelOutputError("模型输出不符合文件协议");
+  if (!result.success)
+    throw new ModelOutputError("模型输出不符合文件协议", "INVALID_SCHEMA");
   return result.data;
 }

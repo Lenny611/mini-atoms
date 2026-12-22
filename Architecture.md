@@ -42,17 +42,19 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 
 ### 模型调用与生成策略
 
-**已采纳，待实现**　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。规划和修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，按[改造计划](docs/plans/004-task-generation.md)在 G4 接入 Worker。下文描述当前运行版本。
+**改造进度**　G1 已完成调用诊断和思考开关，后续任务拆分待实现。　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。规划和修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，按[改造计划](docs/plans/004-task-generation.md)在 G4 接入 Worker。下文描述当前运行版本。
 
 #### 当前实现
 
-平台服务端通过 [OpenAI Node.js SDK](docs/decisions/005-model-access.md) 非流式调用 DeepSeek V4.1 Flash 的 Chat Completions 接口。正常流程先规划，再生成业务文件。按[两套 JSON 协议](docs/decisions/007-json-output.md)，第一次返回摘要及文件操作计划，第二次返回变更文件的完整内容，修复时复用第二套协议。规划、首次生成、复杂修改和自动修复开启思考，简单样式修改的代码生成关闭思考。
+平台服务端通过 [OpenAI Node.js SDK](docs/decisions/005-model-access.md) 非流式调用 DeepSeek V4.1 Flash 的 Chat Completions 接口。正常流程先规划，再生成业务文件。按[两套 JSON 协议](docs/decisions/007-json-output.md)，第一次返回摘要及文件操作计划，第二次返回变更文件的完整内容，修复时复用第二套协议。规划和自动修复开启思考，首次生成、普通修改、简单样式修改及只读工具会话关闭思考。
 
-[预算与重试决策](docs/decisions/012-model-budget.md)规定每应用累计已知用量默认 10 万 Token。受理时和每次请求前检查。调用层在解析前保存 usage，缺失字段记未知。传输异常与可重试的协议错误共享重试上限。真实调用验收与普通测试分开运行。
+[预算与重试决策](docs/decisions/012-model-budget.md)规定每应用累计已知用量默认 10 万 Token。受理时和每次请求前检查。调用层在解析前保存 usage，缺失字段记未知。传输异常与可重试的协议错误共享重试上限。明确收到 length 时直接停止，避免按相同上限重复请求。真实调用验收与普通测试分开运行。
+
+[统一请求记录](src/server/agent/attempt.ts)为每次模型请求写入一条 UsageLog。attempt 从 1 开始，round 用于区分工具会话轮次或修复轮次。当前整批生成标记为 T1，规划和整体验证修复通过阶段区分。收到响应先记录耗时、结束原因和用量，再在同一行补充错误分类或工具摘要。无响应时用量未知，未发请求不记账。工具摘要只记录名称、耗时、结果字符数、分页截断标记及错误类别。
 
 平台按[文件级增量策略](docs/decisions/006-code-generation.md)接收变更文件的完整内容，校验后仅写入候选目录。工作台百分比由平台根据实际执行阶段更新，切换成功后才显示 100%。
 
-B5 从 [React 模板](templates/react/)或项目当前成功快照复制工程。修改时核对任务基线与项目当前版本，源码根目录须对应 `data/projects/<projectId>/versions/<versionId>/`。两次请求都提供可编辑的业务源码。只有全部操作均为修改已存在的 CSS 文件时才使用简单样式模式。规划与返回文件不一致时整批拒绝，并复用本阶段的重试次数。
+B5 从 [React 模板](templates/react/)或项目当前成功快照复制工程。修改时核对任务基线与项目当前版本，源码根目录须对应 `data/projects/<projectId>/versions/<versionId>/`。两次请求都提供可编辑的业务源码。只有全部操作均为修改已存在的 CSS 文件时才标记为 style。规划与返回文件不一致时整批拒绝，并复用本阶段的重试次数。
 
 ### 生成应用
 

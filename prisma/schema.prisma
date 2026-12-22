@@ -87,16 +87,25 @@ model Version {
 }
 
 model UsageLog {
-  id           String   @id @default(uuid())
-  projectId    String   @map("project_id")
-  jobId        String   @map("job_id")
-  job          Job      @relation(fields: [projectId, jobId], references: [projectId, id])
-  stage        String
-  model        String
-  inputTokens  Int?     @map("input_tokens")
-  outputTokens Int?     @map("output_tokens")
-  totalTokens  Int?     @map("total_tokens")
-  createdAt    DateTime @default(now()) @map("created_at")
+  id              String   @id @default(uuid())
+  projectId       String   @map("project_id")
+  jobId           String   @map("job_id")
+  job             Job      @relation(fields: [projectId, jobId], references: [projectId, id])
+  stage           String
+  model           String
+  inputTokens     Int?     @map("input_tokens")
+  outputTokens    Int?     @map("output_tokens")
+  totalTokens     Int?     @map("total_tokens")
+  taskId          String?  @map("task_id")
+  attempt         Int?
+  round           Int?
+  durationMs      Int?     @map("duration_ms")
+  finishReason    String?  @map("finish_reason")
+  reasoningTokens Int?     @map("reasoning_tokens")
+  errorCode       String?  @map("error_code")
+  toolCount       Int?     @map("tool_count")
+  tools           Json?
+  createdAt       DateTime @default(now()) @map("created_at")
 
   @@index([projectId, jobId])
   @@map("usage_logs")

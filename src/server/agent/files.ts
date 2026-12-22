@@ -10,7 +10,11 @@ import {
 import { dirname, join } from "node:path";
 import { ModelOutputError, type ModelOutput } from "./protocol";
 
-export class FilePlanError extends ModelOutputError {}
+export class FilePlanError extends ModelOutputError {
+  constructor(message: string) {
+    super(message, "FILE_MISMATCH");
+  }
+}
 
 const fixed = new Set([
   "package.json",

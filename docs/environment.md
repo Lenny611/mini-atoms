@@ -32,6 +32,16 @@ npm run dev
 
 默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
 
+## G1 调用记录
+
+升级后运行 `npm run db:generate` 和 `npm run db:migrate`，重启已运行的 Worker 后生效。历史记录的新增字段保留空值。使用 `npm run test:backend -- --grep G1` 离线验证思考开关、错误分类及记录。默认开发库可用以下命令查看最近请求。
+
+```sh
+sqlite3 -readonly -header data/mini-atoms.db 'SELECT job_id, task_id, stage, round, attempt, duration_ms, finish_reason, error_code, input_tokens, output_tokens, reasoning_tokens, total_tokens, tool_count FROM usage_logs ORDER BY created_at DESC, rowid DESC LIMIT 20;'
+```
+
+思考用量已计入输出，不再次累加。工具执行摘要在同一行的 tools 字段内，工具结果回传后的模型请求另计一行。
+
 ## G0 只读工具验收
 
 - `npm run test:backend -- g0-` 运行只读工具与单任务调用循环的离线检查，不访问模型。

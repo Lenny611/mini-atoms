@@ -1,15 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
 import type OpenAI from "openai";
-import {
-  buildToolRequest,
-  DEEPSEEK_MODEL,
-  DeepSeekConfigError,
-  requestCompletion,
-} from "../lib/deepseek";
+import { buildToolRequest, isRetryable } from "../lib/deepseek";
+import { runAttempt } from "./attempt";
 import { modelLimits } from "../lib/model-config";
 import { projectFiles } from "../lib/project-files";
-import { checkBudget, recordUsage } from "../services/usage.service";
+import type { ToolDiagnostic } from "../services/usage.service";
 import { retryDelayMs } from "./model";
 import {
   MODEL_PROTOCOLS,
@@ -21,6 +17,7 @@ import { createReadTools, readTools } from "./read-tools";
 type Input = {
   projectId: string;
   jobId: string;
+  taskId: string;
   dataRoot?: string;
   prompt: string;
   documents?: { "SPEC.md"?: string; "plan.json"?: string };
@@ -43,7 +40,7 @@ export function toolRoundInput(messages: Message[], round: number) {
     JSON.stringify(buildToolRequest({ ...input, maxTokens: 16384 })).length >
     MAX_INPUT
   )
-    throw new ModelOutputError("工具会话超过输入限制");
+    throw new ModelOutputError("工具会话超过输入限制", "TOOL_ERROR");
   return input;
 }
 
@@ -54,6 +51,7 @@ export async function executeReadRound(
   content: string | null,
   history: Message[] = [],
   nextRound = 1,
+  diagnostics: ToolDiagnostic[] = [],
 ) {
   const ids = new Set<string>();
   const trace: Trace[] = [];
@@ -75,7 +73,7 @@ export async function executeReadRound(
     JSON.stringify(buildToolRequest({ ...input, maxTokens: 16384 })).length;
   for (const call of calls) {
     if (call.type !== "function" || !call.id || ids.has(call.id))
-      throw new ModelOutputError("工具请求标识无效");
+      throw new ModelOutputError("工具请求标识无效", "TOOL_ERROR");
     ids.add(call.id);
     const { name, arguments: raw } = call.function;
     let args: unknown;
@@ -86,11 +84,21 @@ export async function executeReadRound(
     }
     // JSON is encoded once as a tool result, then escaped as a message string.
     const room = Math.floor(remaining / (calls.length - trace.length) / 2);
-    if (room < 64) throw new ModelOutputError("工具会话超过输入限制");
+    if (room < 64)
+      throw new ModelOutputError("工具会话超过输入限制", "TOOL_ERROR");
+    const start = performance.now();
     const result = await tools(name, args, room);
     const value = JSON.stringify(result);
+    diagnostics.push({
+      name,
+      durationMs: Math.round(performance.now() - start),
+      resultChars: value.length,
+      truncated: result.ok && result.truncated,
+      errorCode: result.ok ? null : result.error,
+    });
     remaining -= JSON.stringify(value).length - 2;
-    if (remaining < 0) throw new ModelOutputError("工具会话超过输入限制");
+    if (remaining < 0)
+      throw new ModelOutputError("工具会话超过输入限制", "TOOL_ERROR");
     trace.push({
       name: readTools.some((tool) => tool.function.name === name)
         ? name
@@ -109,7 +117,7 @@ export async function executeReadRound(
 export async function runToolTask(db: PrismaClient, input: Input) {
   const { projectId, jobId, prompt, dataRoot, documents } = input;
   const limits = modelLimits();
-  const task = { projectId, jobId, stage: "generate", model: DEEPSEEK_MODEL };
+
   const messages: Message[] = [
     { role: "system", content: system },
     { role: "user", content: prompt },
@@ -117,55 +125,70 @@ export async function runToolTask(db: PrismaClient, input: Input) {
   const calls: Trace[] = [];
   let tools: ReturnType<typeof createReadTools> | undefined;
   let retries = 0;
+  let attempt = 1;
   let round = 0;
   for (;;) {
     const request = toolRoundInput(messages, round);
-    const remaining = await checkBudget(db, task, limits.PROJECT_TOKEN_LIMIT);
-    let response: OpenAI.Chat.ChatCompletion;
     try {
-      response = await requestCompletion({
-        ...request,
-        maxTokens: Math.min(remaining, 16384),
-        timeoutMs: limits.MODEL_TIMEOUT_MS,
-      });
+      const code = await runAttempt(
+        db,
+        {
+          projectId,
+          jobId,
+          stage: "generate",
+          taskId: input.taskId,
+          round: round + 1,
+          attempt,
+        },
+        request,
+        async (choice, diagnostics) => {
+          const message = choice?.message;
+          const finish = choice?.finish_reason ?? "";
+          if (finish !== "tool_calls" && !message?.tool_calls?.length) {
+            const code = parseModelOutput(
+              "code",
+              message?.content ?? null,
+              finish,
+            );
+            return code;
+          }
+          if (
+            finish !== "tool_calls" ||
+            !message?.tool_calls?.length ||
+            round >= MAX_ROUNDS
+          )
+            throw new ModelOutputError(
+              "工具响应无效或超过轮次限制",
+              "TOOL_ERROR",
+            );
+          if (!tools) {
+            const candidate = await projectFiles(dataRoot).candidateDirectory(
+              projectId,
+              jobId,
+            );
+            tools = createReadTools(candidate, documents ?? {});
+          }
+          const result = await executeReadRound(
+            tools,
+            message.tool_calls,
+            message.content,
+            messages,
+            round + 1,
+            diagnostics,
+          );
+          messages.push(...result.messages);
+          calls.push(...result.trace);
+        },
+      );
+      if (code) return { code, calls };
+      round++;
+      attempt = 1;
     } catch (error) {
-      if (error instanceof DeepSeekConfigError) throw error;
-      await recordUsage(db, task, null);
+      if (!isRetryable(error)) throw error;
       const wait = retryDelayMs(error, retries++, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
+      attempt++;
       await delay(wait);
-      continue;
     }
-    await recordUsage(db, task, response.usage);
-    const choice = response.choices?.[0];
-    const message = choice?.message;
-    const finish = choice?.finish_reason ?? "";
-    if (finish !== "tool_calls" && !message?.tool_calls?.length) {
-      const code = parseModelOutput("code", message?.content ?? null, finish);
-      return { code, calls };
-    }
-    if (
-      finish !== "tool_calls" ||
-      !message?.tool_calls?.length ||
-      round >= MAX_ROUNDS
-    )
-      throw new ModelOutputError("工具响应无效或超过轮次限制");
-    if (!tools) {
-      const candidate = await projectFiles(dataRoot).candidateDirectory(
-        projectId,
-        jobId,
-      );
-      tools = createReadTools(candidate, documents ?? {});
-    }
-    const result = await executeReadRound(
-      tools,
-      message.tool_calls,
-      message.content,
-      messages,
-      round + 1,
-    );
-    messages.push(...result.messages);
-    calls.push(...result.trace);
-    round++;
   }
 }

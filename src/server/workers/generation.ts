@@ -114,6 +114,8 @@ function stopReason(error: unknown) {
   if (error instanceof DeepSeekConfigError)
     return "平台尚未配置生成服务，请联系管理员。";
   if (error instanceof VerificationError) return "应用未通过验证，请重试。";
+  if (error instanceof ModelOutputError && error.code === "OUTPUT_TRUNCATED")
+    return "生成内容超过单次输出上限，请缩小本次需求后重试。";
   if (error instanceof ModelOutputError)
     return "生成结果未通过文件校验，请稍后重试。";
   return "无法处理应用源码，请检查本地存储或服务配置。";

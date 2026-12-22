@@ -25,7 +25,9 @@ export function buildRequest({
       { role: "system", content: system },
       { role: "user", content: prompt },
     ],
-    thinking: { type: stage === "style" ? "disabled" : "enabled" },
+    thinking: {
+      type: stage === "plan" || stage === "repair" ? "enabled" : "disabled",
+    },
     max_tokens: maxTokens,
     response_format: { type: "json_object" },
     stream: false,

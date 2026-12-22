@@ -63,6 +63,7 @@ for (const discover of [true, false]) {
         }
         const before = await readSources(candidate);
         const { code, calls } = await runToolTask(db, {
+          taskId: "T1",
           ...task,
           dataRoot,
           prompt,
@@ -79,6 +80,21 @@ for (const discover of [true, false]) {
           logs.reduce((n, x) => n + (x.totalTokens ?? 0), 0),
           "调用工具",
           calls,
+        );
+        expect(
+          logs.every(
+            (row) =>
+              row.taskId === "T1" &&
+              row.round !== null &&
+              row.attempt !== null &&
+              row.durationMs !== null,
+          ),
+        ).toBe(true);
+        expect(logs.reduce((sum, row) => sum + (row.toolCount ?? 0), 0)).toBe(
+          calls.length,
+        );
+        expect(logs.filter((row) => row.finishReason === "stop")).toHaveLength(
+          1,
         );
         expect(logs.length).toBeGreaterThanOrEqual(discover ? 2 : 1);
         expect(

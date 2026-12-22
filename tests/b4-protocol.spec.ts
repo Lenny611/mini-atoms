@@ -63,3 +63,19 @@ test("B4.2 解析错误不携带响应原文或未知字段", () => {
     expect(failure).not.toHaveProperty("cause");
   }
 });
+
+test("G1 可区分截断、异常结束、空结果、JSON 及协议校验错误", () => {
+  for (const kind of ["plan", "code"] as const) {
+    for (const [finish, content, code] of [
+      ["length", "{", "OUTPUT_TRUNCATED"],
+      ["content_filter", null, "UNEXPECTED_FINISH"],
+      ["stop", " ", "EMPTY_OUTPUT"],
+      ["stop", "{", "INVALID_JSON"],
+      ["stop", "{}", "INVALID_SCHEMA"],
+    ] as const) {
+      expect(() => parseModelOutput(kind, content, finish)).toThrow(
+        expect.objectContaining({ code }),
+      );
+    }
+  }
+});

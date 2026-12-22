@@ -97,6 +97,7 @@ test("G0.2 额度耗尽时在创建候选或发起模型请求前停止", async 
     process.env.PROJECT_TOKEN_LIMIT = "0";
     await expect(
       runToolTask(db, {
+        taskId: "T1",
         ...task,
         prompt,
         dataRoot: dirname(fileURLToPath(url)),

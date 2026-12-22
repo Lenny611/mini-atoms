@@ -6,13 +6,13 @@ import {
   isRetryable,
 } from "../src/server/lib/deepseek";
 
-test("B4.1 使用非流式 JSON 协议，只有简单样式生成关闭思考", () => {
-  for (const stage of [
-    "plan",
-    "generate",
-    "modify",
-    "style",
-    "repair",
+test("G1 使用非流式 JSON 协议，仅规划和修复开启思考", () => {
+  for (const [stage, type] of [
+    ["plan", "enabled"],
+    ["generate", "disabled"],
+    ["modify", "disabled"],
+    ["style", "disabled"],
+    ["repair", "enabled"],
   ] as const) {
     const request = buildRequest({
       stage,
@@ -26,7 +26,7 @@ test("B4.1 使用非流式 JSON 协议，只有简单样式生成关闭思考", 
         { role: "system", content: "以 JSON 返回变更文件" },
         { role: "user", content: "生成记账应用" },
       ],
-      thinking: { type: stage === "style" ? "disabled" : "enabled" },
+      thinking: { type },
       max_tokens: 2048,
       stream: false,
       response_format: { type: "json_object" },

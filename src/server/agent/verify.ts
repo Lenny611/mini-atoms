@@ -49,6 +49,7 @@ export async function verifyAndPublish(
         projectId,
         jobId,
         stage: "repair",
+        round: round + 1,
         prompt: repairPrompt(
           prompt,
           sources,

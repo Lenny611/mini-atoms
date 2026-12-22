@@ -44,6 +44,7 @@ export async function generateCandidate(db: PrismaClient, input: Generation) {
     projectId,
     jobId,
     stage: codeStage(plan, modifying),
+    taskId: "T1", // The current generator executes a single batch per job.
     prompt: codePrompt(prompt, sources, plan),
     validate: (result) => writeChanges(candidate, plan, result),
   });

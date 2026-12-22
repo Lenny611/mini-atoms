@@ -5,7 +5,9 @@ import { writeFile, readFile } from "node:fs/promises";
 import { createDatabase } from "../src/server/lib/prisma";
 import { projectFiles } from "../src/server/lib/project-files";
 import { claimNextJob } from "../src/server/services/job.service";
-import { prepareCandidate } from "../src/server/agent/files";
+import { generateTasks } from "../src/server/agent/generate";
+import { persistPlan } from "../src/server/agent/planning";
+import { prepareCandidate, readSources } from "../src/server/agent/files";
 import { verifyAndPublish } from "../src/server/agent/verify";
 
 // Exercise the post-generation boundary with real source in the isolated test DB.
@@ -25,7 +27,7 @@ export default function App(){
   </form>
 }`;
 
-test("B6 单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
+test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
   page,
   context,
   request,
@@ -35,12 +37,15 @@ test("B6 单端口表单、版本升级、存储隔离和挂载失败恢复", as
   const root = dirname(fileURLToPath(process.env.DATABASE_URL!));
   const db = createDatabase();
   const files = projectFiles(root);
-  const prepare = async (source: string, base = resolve("templates/react")) => {
+  const prepare = async (
+    source: string | undefined,
+    base = resolve("templates/react"),
+  ) => {
     const job = await claimNextJob(db);
     if (!job) throw new Error("缺少待执行任务");
     const candidate = await files.candidateDirectory(job.projectId, job.id);
     await prepareCandidate(base, candidate);
-    await writeFile(join(candidate, "src/App.tsx"), source);
+    if (source) await writeFile(join(candidate, "src/App.tsx"), source);
     return {
       projectId: job.projectId,
       jobId: job.id,
@@ -87,16 +92,22 @@ test("B6 单端口表单、版本升级、存储隔离和挂载失败恢复", as
         )
       ).status(),
     ).toBe(404);
-    const frame = p.frameLocator('iframe[title="应用预览"]');
-    const total = frame.locator("output");
-    const add = async (name: string, amount: string, sum: number) => {
+    const preview = (page: typeof p) =>
+      page.frameLocator('iframe[title="应用预览"]');
+    const add = async (
+      page: typeof p,
+      name: string,
+      amount: string,
+      sum: number,
+    ) => {
+      const frame = preview(page);
       await frame.locator("[name=name]").fill(name);
       await frame.locator("[name=amount]").fill(amount);
       await frame.getByRole("button").click();
-      await expect(total).toHaveText("合计 " + sum);
+      await expect(frame.locator("output")).toHaveText("合计 " + sum);
     };
-    await add("餐饮", "12", 12);
-    await add("交通", "8", 20);
+    await add(p, "餐饮", "12", 12);
+    await add(p, "交通", "8", 20);
     await p.evaluate(async () => {
       const unrelated = document.createElement("iframe");
       unrelated.sandbox.add("allow-scripts");
@@ -109,25 +120,145 @@ test("B6 单端口表单、版本升级、存储隔离和挂载失败恢复", as
       unrelated.remove();
     });
     await p.reload();
-    await expect(total).toHaveText("合计 20");
+    await expect(preview(p).locator("output")).toHaveText("合计 20");
     await p.getByRole("textbox").fill("增加按类别统计");
     await p.getByRole("textbox").press("Enter");
     await expect(bar).toHaveAttribute("value", "0");
-    const edit = await prepare(
-      ledger.replace(
-        "</form>",
-        '<p>餐饮 {total("餐饮")} 交通 {total("交通")}</p></form>',
-      ),
-      first.sourcePath,
+    const edit = await prepare(undefined, first.sourcePath);
+    const scope = { ...edit, dataRoot: root };
+    const sources = await readSources(edit.candidate);
+    const app = "src/App.tsx";
+    const css = "src/styles.css";
+    await persistPlan(
+      db,
+      scope,
+      {
+        spec: {
+          goal: "增加按类别统计",
+          interfaces: "保留 rows 数据结构",
+          design: "突出分类汇总",
+        },
+        tasks: [
+          {
+            id: "T1",
+            goal: "展示分类汇总",
+            acceptance: ["餐饮和交通分别合计"],
+            dependencies: [],
+            files: [{ path: app, action: "modify", description: "分类金额" }],
+          },
+          {
+            id: "T2",
+            goal: "突出分类汇总",
+            acceptance: ["分类合计加粗"],
+            dependencies: [app],
+            files: [{ path: css, action: "modify", description: "汇总样式" }],
+          },
+        ],
+      },
+      sources,
     );
-    await p.reload();
-    await add("交通", "5", 25);
-    const second = await verifyAndPublish(db, edit, root);
-    await expect(frame.locator("p")).toHaveText("餐饮 12 交通 13", {
-      timeout: 10000,
+    const next = await context.newPage();
+    const frame = preview(next);
+    const progress = next.getByRole("progressbar");
+    const where = { projectId: task.projectId };
+    // Supply only the source delivery. Production code handles claim, checks,
+    // candidate writes, task transitions, progress and final publication.
+    const generated = await generateTasks(
+      db,
+      scope,
+      async ({ taskId }, write) => {
+        if (taskId === "T1") {
+          await expect(bar).toHaveAttribute("value", "40", { timeout: 10000 });
+          await expect(p.getByText("正在生成 1/2")).toBeVisible();
+          await p.close();
+          await write({
+            files: [
+              {
+                path: app,
+                content: sources[app].replace(
+                  "</form>",
+                  '<p>餐饮 {total("餐饮")} 交通 {total("交通")}</p></form>',
+                ),
+              },
+            ],
+          });
+          return;
+        }
+        expect(taskId).toBe("T2");
+        await next.goto(path);
+        await expect(progress).toHaveAttribute("value", "55");
+        await expect(next.getByText("正在生成 2/2")).toBeVisible();
+        await next.reload();
+        await expect(progress).toHaveAttribute("value", "55");
+        await expect(next.locator("iframe")).toHaveAttribute(
+          "src",
+          url + "index.html",
+        );
+        await add(next, "交通", "5", 25);
+        await expect(frame.locator("p")).toHaveCount(0);
+        await expect(next.getByRole("main").getByRole("alert")).toHaveCount(0);
+        expect(await db.version.count({ where })).toBe(1);
+        expect(
+          await db.message.count({ where: { ...where, role: "assistant" } }),
+        ).toBe(1);
+        const details = await context.request.get(
+          "/api/projects/" + task.projectId,
+        );
+        expect((await details.json()).data.activeJob).toMatchObject({
+          id: edit.jobId,
+          progress: 55,
+        });
+        await write({
+          files: [
+            {
+              path: css,
+              content: sources[css] + "\nform p {font-weight: 700;}",
+            },
+          ],
+        });
+      },
+    );
+    expect(generated).toBe(true);
+    await expect(progress).toHaveAttribute("value", "70");
+    // Hold only the next preview navigation so we can inspect the mount boundary.
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
     });
-    await add("餐饮", "1", 26);
+    await next.route(
+      "**/preview/**/index.html",
+      async (route) => {
+        await gate;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const second = await verifyAndPublish(db, edit, root);
+    try {
+      await expect(next.getByText("正在加载新版本…")).toBeVisible({
+        timeout: 10000,
+      });
+      await expect(next.getByText("100%", { exact: true })).toHaveCount(0);
+      await expect(frame.locator("output")).toHaveText("合计 25");
+    } finally {
+      resume();
+    }
+    await expect(progress).toHaveAttribute("value", "100", { timeout: 10000 });
+    await expect(next.locator("iframe")).toHaveAttribute(
+      "src",
+      "/preview/" + task.projectId + "/" + second.id + "/index.html",
+    );
+    await expect(frame.locator("p")).toHaveText("餐饮 12 交通 13");
+    await expect(frame.locator("p")).toHaveCSS("font-weight", "700");
+    await add(next, "餐饮", "1", 26);
     await expect(frame.locator("p")).toHaveText("餐饮 13 交通 13");
+    expect(await db.version.count({ where })).toBe(2);
+    expect(await db.message.count({ where: { ...where, role: "user" } })).toBe(
+      2,
+    );
+    expect(
+      await db.message.count({ where: { ...where, role: "assistant" } }),
+    ).toBe(2);
     expect(await readFile(join(first.sourcePath, "src/App.tsx"), "utf8")).toBe(
       ledger,
     );
@@ -135,12 +266,12 @@ test("B6 单端口表单、版本升级、存储隔离和挂载失败恢复", as
       2,
     );
     expect(
-      p
+      next
         .frames()
         .filter((f) => f.parentFrame())
         .every((f) => f.url().startsWith(baseURL + "/preview/")),
     ).toBe(true);
-    await p.close();
+    await next.close();
     const reopened = await context.newPage();
     await reopened.goto(path);
     const sum = reopened

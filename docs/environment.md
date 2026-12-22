@@ -34,7 +34,7 @@ npm run dev
 
 ## G2 子任务持久化
 
-更新后执行 `npm run db:generate` 和 `npm run db:migrate`。使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- g2-` 验证规划、任务状态、私有文档和浏览器交互。测试使用临时数据库，不访问付费模型。历史 Job 不回填子任务。工作台在 G4 接入后才会写入新计划。
+更新后执行 `npm run db:generate` 和 `npm run db:migrate`。使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- g2-` 验证规划、任务状态、私有文档和浏览器交互。测试使用临时数据库，不访问付费模型。历史 Job 不回填子任务。G4 起，Worker 会在规划校验通过后写入子任务。
 
 ## G1 调用记录
 
@@ -65,7 +65,7 @@ Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome �
 
 默认的 `npm run worker` 会处理队列中的真实用户需求，配置密钥后可能产生费用。只复验 B3 准备阶段时，用 `npm run worker -- --prepare-only`，该模式会领取任务并停在 10%，仅用于隔离测试库。已领取的任务不会自动再次入队。
 
-**真实生成测试需单独执行** `npm run test:generation`。使用临时库和真实模型，先创建记账应用，再在同一项目追加分类统计需求，检查两版发布与基线完整性。常规情况下共四次请求，重试和修复可能增加费用，共用一个项目额度。结束时清理，具体业务交互另验。
+**真实生成测试需单独执行** `npm run test:generation`。使用临时库和真实模型，先创建记账应用，再在同一项目追加分类统计需求，检查两版发布与基线完整性。每次需求包括规划以及各子任务的交付请求，工具回传、重试和修复可能增加费用，共用一个项目额度。结束时清理，具体业务交互另验。
 
 ## 模型配置
 
@@ -94,7 +94,7 @@ npm run worker
 
 Worker 用项目已有的 TypeScript 编译器生成 `out/worker/`，然后启动独立的 Node.js 进程，不监听 HTTP 端口。它会处理先前排队的任务，也会等待新任务。空闲时每秒检查一次。修改 Worker 源码后重启该命令。两个终端分别按 Ctrl+C 停止服务。
 
-正常生成从排队 0%、领取 5%、准备源码 10% 进入规划 20% 和生成 40%。候选源码写入后为 70%，随后构建、验证并按需修复。发布落库时为 99%，工作台成功挂载后显示 100%。快速阶段可能短于一次工作台轮询。未配置密钥会停止并说明原因。
+正常生成从排队 0%、领取 5%、准备源码 10% 进入规划 20% 和生成 40%。之后按完成项数推进，候选源码复核后为 70%，随后构建、验证并按需修复。发布落库时为 99%，工作台成功挂载后显示 100%。快速阶段可能短于一次工作台轮询。未配置密钥会停止并说明原因。
 
 ## B1 本地存储
 
@@ -117,6 +117,12 @@ Prisma 和 @prisma/client 使用 6.19.3。首次安装和更新依赖后生成�
 | `npm run typecheck` | 生成 Next.js 路由类型并运行 TypeScript 检查 |
 | `npm run build` | 构建生产版本 |
 | `npm start` | 启动已完成构建的生产版本 |
+
+## G4 串行生成验收
+
+使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- g4-` 验证分项交付、预算与发布条件。下方 Worker 测试包含生成期间关页重开、刷新后操作旧版及预览挂载检查。均使用临时数据库和测试源码，不发起付费请求。
+
+浏览器测试默认使用 3000。若已有开发服务占用该端口，可先构建生产版，再用 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 PLAYWRIGHT_PORT=32147 npm run test:worker` 和相同环境下的 `npm run test:e2e` 依次复验。端口仅供测试服务使用，内嵌预览与测试页面共用端口。
 
 ## 首页与工作台浏览器测试
 

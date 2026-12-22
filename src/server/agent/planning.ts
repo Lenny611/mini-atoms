@@ -68,7 +68,6 @@ export async function persistPlan(
   }
 }
 
-// The existing batch generator stays active until G4. G3 supplies the bounded index.
 export async function planTasks(
   db: PrismaClient,
   scope: Scope,

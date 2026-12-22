@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
 import type OpenAI from "openai";
-import { buildToolRequest, isRetryable } from "../lib/deepseek";
+import { buildToolRequest } from "../lib/deepseek";
 import { taskContext } from "./task-context";
 import { remainingInput, runAttempt } from "./attempt";
 import { modelLimits } from "../lib/model-config";
@@ -13,6 +13,7 @@ import {
   MODEL_PROTOCOLS,
   ModelOutputError,
   parseModelOutput,
+  type ModelOutput,
 } from "./protocol";
 import { createReadTools, readTools } from "./read-tools";
 
@@ -25,6 +26,7 @@ type Scope = {
 type Input = Scope & {
   stage?: "generate" | "modify" | "style";
   prompt: string;
+  write?: (code: ModelOutput<"code">) => Promise<void>;
   documents?: { "SPEC.md"?: string; "plan.json"?: string };
 };
 type Message = OpenAI.Chat.ChatCompletionMessageParam;
@@ -117,7 +119,11 @@ export async function executeReadRound(
   return { messages, trace };
 }
 
-export async function runPlannedTask(db: PrismaClient, scope: Scope) {
+export async function runPlannedTask(
+  db: PrismaClient,
+  scope: Scope,
+  write?: Input["write"],
+) {
   const { prompt, stage } = await taskContext(db, scope);
   return runToolTask(db, {
     projectId: scope.projectId,
@@ -126,6 +132,7 @@ export async function runPlannedTask(db: PrismaClient, scope: Scope) {
     dataRoot: scope.dataRoot,
     prompt,
     stage,
+    write,
   });
 }
 
@@ -165,6 +172,9 @@ export async function runToolTask(db: PrismaClient, input: Input) {
               message?.content ?? null,
               finish,
             );
+            // Keep path validation in this attempt so a bad delivery is
+            // diagnosed and retried without re-running completed tasks.
+            await input.write?.(code);
             return code;
           }
           if (
@@ -202,9 +212,18 @@ export async function runToolTask(db: PrismaClient, input: Input) {
       round++;
       attempt = 1;
     } catch (error) {
-      if (!isRetryable(error)) throw error;
+      if (error instanceof ModelOutputError && error.code === "TOOL_ERROR")
+        throw error;
       const wait = retryDelayMs(error, retries++, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
+      if (error instanceof ModelOutputError) {
+        messages[0] = {
+          role: "system",
+          content:
+            system +
+            "\n上次交付未通过校验。请严格按计划使用 JSON 交付每个文件的完整非空源码，不增加、重复或遗漏任何路径。",
+        };
+      }
       attempt++;
       await delay(wait);
     }

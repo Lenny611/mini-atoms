@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const root = join(tmpdir(), "mini-atoms-" + randomUUID());
-const baseURL = "http://127.0.0.1:3000";
+const port = Number(process.env.PLAYWRIGHT_PORT ?? "3000");
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+  throw new Error("PLAYWRIGHT_PORT 无效");
+const baseURL = "http://127.0.0.1:" + port;
 
 export default defineConfig({
   // Avoid concurrent first-compilation reloads from the Next.js dev server.
@@ -28,8 +31,8 @@ export default defineConfig({
     },
     command:
       process.env.PLAYWRIGHT_PRODUCTION === "1"
-        ? "npm start -- --hostname 127.0.0.1 --port 3000"
-        : "npm run dev -- --hostname 127.0.0.1 --port 3000",
+        ? "npm start -- --hostname 127.0.0.1 --port " + port
+        : "npm run dev -- --hostname 127.0.0.1 --port " + port,
     url: baseURL,
   },
 });

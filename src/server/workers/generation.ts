@@ -95,6 +95,7 @@ export async function runNextJob(
       projectId: job.projectId,
       prompt: project.messages[0].content,
       candidate,
+      dataRoot,
       baseline,
     };
     if (await generateCandidate(db, input))

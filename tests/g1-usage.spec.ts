@@ -50,6 +50,17 @@ test("G1 增量迁移保留已有用量和归属，新增诊断为空", () => {
       tools: null,
       tool_count: null,
     });
+    migrate("20261222000300_tasks");
+    migrate("20261222000400_request_diagnostics");
+    expect(db.prepare("SELECT * FROM usage_logs").get()).toMatchObject({
+      id: "old",
+      total_tokens: 22,
+      tools_enabled: null,
+      request_chars: null,
+      content_type: null,
+      content_chars: null,
+      recovery_strategy: null,
+    });
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {
     db.close();
@@ -172,7 +183,7 @@ test("G1 截断直接停止，JSON 与文件错误可重试，各次校验沿用
   }
 });
 
-test("G1 同轮工具仅更新模型记录，不保存原文、路径和未知工具名", async () => {
+test("G1 同轮工具仅更新模型记录，只保留安全路径，忽略原文和未知工具名", async () => {
   const { db, url, dispose } = await createTestDatabase();
   try {
     const guest = await resolveGuest(db, new NextResponse().cookies, false);
@@ -224,6 +235,8 @@ test("G1 同轮工具仅更新模型记录，不保存原文、路径和未知�
       tools: [
         {
           name: "read_file",
+          path: "SPEC.md",
+          paginated: true,
           truncated: true,
           resultChars: expect.any(Number),
           durationMs: expect.any(Number),
@@ -231,7 +244,7 @@ test("G1 同轮工具仅更新模型记录，不保存原文、路径和未知�
         { name: "unknown", errorCode: "UNKNOWN_TOOL" },
       ],
     });
-    expect(JSON.stringify(logs)).not.toMatch(/private|SPEC.md/);
+    expect(JSON.stringify(logs)).not.toContain("private");
   } finally {
     await dispose();
   }

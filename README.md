@@ -10,6 +10,8 @@ mini-atoms 是一个用自然语言创建和修改 Web 应用的平台。用户�
 
 [生成复杂度限制计划](docs/plans/005-generation-complexity.md)已完成 C1–C4 离线验收和工作台联调。每次规划最多 5 个任务，含修复合计最多变更 8 个不同文件。生成和修复使用本轮 SPEC，不再重复附加用户原文。工作台在预览就绪后显示本版范围，按需列出简化方式、暂未实现的功能和能力限制。
 
+[工具调用控制与任务恢复计划](docs/plans/006-task-recovery.md)已接入 R0 诊断。后续拟将当前 5 轮限制调整为每个子任务最多调用工具 15 次，由 Agent 在原 Job 内自动恢复未完成任务。
+
 ## 本地开发
 
 安装平台与模板依赖、准备 Chrome 或 Playwright Chromium 并完成数据库迁移后，在两个终端分别运行 `npm run dev` 和 `npm run worker`。仅 Web 服务监听端口。请参阅[本地开发环境](docs/environment.md)，了解版本要求、安装启动步骤、检查命令和兼容性说明。

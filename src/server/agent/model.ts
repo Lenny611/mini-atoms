@@ -1,3 +1,4 @@
+import type { RecoveryStrategy } from "../services/usage.service";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
 import { buildRequest, isRetryable, type ModelStage } from "../lib/deepseek";
@@ -68,6 +69,7 @@ export async function callModel(
   const kind = call.stage === "plan" ? (call.protocol ?? "plan") : "code";
   const system = MODEL_PROTOCOLS[kind];
   const limits = modelLimits();
+  let recoveryStrategy: RecoveryStrategy = "initial";
   let feedback = "";
   for (let attempt = 0; ; attempt++) {
     try {
@@ -84,6 +86,7 @@ export async function callModel(
         {
           projectId,
           jobId,
+          recoveryStrategy,
           stage,
           taskId: call.taskId,
           round: call.round,
@@ -111,6 +114,8 @@ export async function callModel(
     } catch (error) {
       const wait = retryDelayMs(error, attempt, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
+      recoveryStrategy =
+        error instanceof ModelOutputError ? "output_retry" : "transport_retry";
       if (kind === "taskPlan" && error instanceof PlanLimitError) {
         feedback = `\n上次规划超限。${error.message}。保留核心交互，简化实现后重新提交完整计划。`;
       } else if (

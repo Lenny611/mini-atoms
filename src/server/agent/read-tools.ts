@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { readSources } from "./files";
+import type { ToolDiagnostic } from "../services/usage.service";
+import { readSources, safeDiagnosticPath, targetType } from "./files";
 
 type Documents = Partial<Record<"SPEC.md" | "plan.json", string>>;
 const path = z.string().min(1).max(4096);
@@ -161,6 +162,19 @@ function fitPage<T extends { ok: boolean }>(
   return fail("RESULT_TOO_LARGE");
 }
 
+type Details = Pick<
+  ToolDiagnostic,
+  "targetType" | "path" | "failureReason" | "paginated" | "newInformation"
+>;
+
+function missingReason(type: Details["targetType"], name: string) {
+  if (type === "invalid") return "INVALID_PATH";
+  if (type === "template") return "TEMPLATE_HIDDEN";
+  if (name !== "read_file") return "NO_VISIBLE_ENTRIES";
+  if (type === "file" || type === "document") return "FILE_MISSING";
+  return "UNKNOWN";
+}
+
 // One immutable view per task. Only the platform binds a directory and documents.
 // Model-supplied paths never reach a filesystem API.
 export function createReadTools(candidate: string, documents: Documents = {}) {
@@ -173,28 +187,85 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
     return files;
   }
   let current: ReturnType<typeof snapshot> | undefined;
-  return async (name: string, args: unknown, maxChars = Infinity) => {
+  // Deduplicate returned items within this snapshot. This set never enters the log.
+  const seen = new Set<string>();
+  function observe(items: unknown[]) {
+    const before = seen.size;
+    for (const item of items) seen.add(JSON.stringify(item));
+    return seen.size > before;
+  }
+
+  async function execute(
+    name: string,
+    args: unknown,
+    maxChars: number,
+    details: Details,
+  ) {
     if (!Object.hasOwn(schemas, name)) return fail("UNKNOWN_TOOL");
     const parsed = schemas[name as keyof typeof schemas].safeParse(args);
     if (!parsed.success) return fail("INVALID_ARGUMENTS");
+    const input = parsed.data;
+    const rawPath = input.path ?? ".";
+    const relative =
+      rawPath === "./" && name !== "read_file"
+        ? "."
+        : rawPath.replace(/^\.\//, "");
+    const target =
+      name === "read_file" ? relative : relative.replace(/\/$/, "");
+    details.targetType = targetType(target);
+    details.path = safeDiagnosticPath(target);
+    details.paginated = !!input.cursor;
     try {
       const files = await (current ??= snapshot());
-      const input = parsed.data;
       if (name === "read_file") {
         const file = input as z.infer<typeof schemas.read_file>;
-        const source = files.get(file.path.replace(/^\.\//, ""));
+        const source = files.get(target);
         if (source === undefined) return fail("NOT_FOUND");
-        return fitPage(12000, maxChars, (n) => readRange(source, file, n));
+        const result = fitPage(12000, maxChars, (n) =>
+          readRange(source, file, n),
+        );
+        if (result.ok)
+          details.newInformation = observe([
+            [target, file.cursor, result.content],
+          ]);
+        return result;
       }
       const query =
         "query" in input && typeof input.query === "string"
           ? input.query
           : undefined;
-      return fitPage(query ? 30 : 100, maxChars, (n) =>
+      const result = fitPage(query ? 30 : 100, maxChars, (n) =>
         browse(files, input, n, query),
       );
+      if (result.ok)
+        details.newInformation = observe(
+          "entries" in result ? result.entries : result.matches,
+        );
+      return result;
     } catch {
       return fail("UNAVAILABLE");
     }
+  }
+
+  return async (
+    name: string,
+    args: unknown,
+    maxChars = Infinity,
+    details: Details = {},
+  ) => {
+    details.targetType = "unknown";
+    details.paginated = false;
+    details.newInformation = false;
+    const result = await execute(name, args, maxChars, details);
+    if (!result.ok) {
+      details.failureReason =
+        result.error === "NOT_FOUND"
+          ? missingReason(details.targetType, name)
+          : result.error;
+      return result;
+    }
+    details.failureReason = null;
+    details.paginated ||= result.truncated;
+    return result;
   };
 }

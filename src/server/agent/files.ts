@@ -46,6 +46,35 @@ function writable(path: string) {
   );
 }
 
+// Classify only from the template manifest and business path rules. Never stat a tool argument.
+export function targetType(path: string) {
+  if (path === "SPEC.md" || path === "plan.json") return "document";
+  if (fixed.has(path)) return "template";
+  if (path === "." || path === "src" || businessDir.test(path))
+    return "directory";
+  if (writable(path)) return "file";
+  if (
+    !path ||
+    /[\\:\x00-\x1f]/.test(path) ||
+    path.split("/").some((part) => !part || part === "." || part === "..")
+  )
+    return "invalid";
+  return "unknown";
+}
+
+export function safeDiagnosticPath(path: string) {
+  const type = targetType(path);
+  if (type === "unknown" || type === "invalid") return undefined;
+  if (
+    path.length > 180 ||
+    /[^a-zA-Z0-9_./-]|secret|token|credential|passw|api[_-]?key|private|sk-|[a-z0-9]{32}/i.test(
+      path,
+    )
+  )
+    return undefined;
+  return path;
+}
+
 async function assertDirectory(path: string) {
   if (!(await lstat(path)).isDirectory()) throw new Error("无效的工程目录");
 }

@@ -6,7 +6,10 @@ import { taskContext } from "./task-context";
 import { remainingInput, runAttempt } from "./attempt";
 import { modelLimits } from "../lib/model-config";
 import { projectFiles } from "../lib/project-files";
-import type { ToolDiagnostic } from "../services/usage.service";
+import type {
+  RecoveryStrategy,
+  ToolDiagnostic,
+} from "../services/usage.service";
 import { taskDocuments } from "./planning";
 import { retryDelayMs } from "./model";
 import {
@@ -92,9 +95,11 @@ export async function executeReadRound(
     if (room < 64)
       throw new ModelOutputError("工具会话超过输入限制", "INPUT_LIMIT");
     const start = performance.now();
-    const result = await tools(name, args, room);
+    const details = {};
+    const result = await tools(name, args, room, details);
     const value = JSON.stringify(result);
     diagnostics.push({
+      ...details,
       name,
       durationMs: Math.round(performance.now() - start),
       resultChars: value.length,
@@ -139,6 +144,7 @@ export async function runPlannedTask(
 export async function runToolTask(db: PrismaClient, input: Input) {
   const { projectId, jobId, prompt, dataRoot, documents } = input;
   const limits = modelLimits();
+  let recoveryStrategy: RecoveryStrategy = "initial";
 
   const messages: Message[] = [
     { role: "system", content: system },
@@ -157,6 +163,7 @@ export async function runToolTask(db: PrismaClient, input: Input) {
         {
           projectId,
           jobId,
+          recoveryStrategy,
           stage: input.stage ?? "generate",
           taskId: input.taskId,
           round: round + 1,
@@ -210,12 +217,15 @@ export async function runToolTask(db: PrismaClient, input: Input) {
       );
       if (code) return { code, calls };
       round++;
+      recoveryStrategy = "initial";
       attempt = 1;
     } catch (error) {
       if (error instanceof ModelOutputError && error.code === "TOOL_ERROR")
         throw error;
       const wait = retryDelayMs(error, retries++, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
+      recoveryStrategy =
+        error instanceof ModelOutputError ? "output_retry" : "transport_retry";
       if (error instanceof ModelOutputError) {
         messages[0] = {
           role: "system",

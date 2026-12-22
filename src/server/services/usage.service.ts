@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { safeDiagnosticPath } from "../agent/files";
 
 type Task = { projectId: string; jobId: string };
 
@@ -67,6 +68,8 @@ const category = z
   .regex(/^[a-zA-Z0-9_]{1,64}$/)
   .catch("UNKNOWN")
   .nullish();
+const strategy = z.enum(["initial", "transport_retry", "output_retry"]);
+export type RecoveryStrategy = z.infer<typeof strategy>;
 const diagnostic = z.object({
   taskId: z
     .string()
@@ -76,6 +79,13 @@ const diagnostic = z.object({
   attempt: count,
   round: count,
   durationMs: count,
+  toolsEnabled: z.boolean().nullish(),
+  requestChars: count,
+  contentType: z
+    .enum(["missing", "null", "empty", "whitespace", "text", "other"])
+    .nullish(),
+  contentChars: count,
+  recoveryStrategy: strategy.nullish(),
   finishReason: category,
   errorCode: category,
 });
@@ -90,6 +100,13 @@ const toolDiagnostic = z.object({
   durationMs: z.int32().nonnegative(),
   resultChars: z.int32().nonnegative(),
   truncated: z.boolean(),
+  targetType: z
+    .enum(["directory", "file", "template", "document", "invalid", "unknown"])
+    .optional(),
+  path: z.string().transform(safeDiagnosticPath).optional(),
+  failureReason: category,
+  paginated: z.boolean().optional(),
+  newInformation: z.boolean().optional(),
   errorCode: category,
 });
 export type ToolDiagnostic = z.input<typeof toolDiagnostic>;

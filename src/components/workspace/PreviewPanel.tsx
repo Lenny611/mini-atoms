@@ -1,6 +1,8 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { PREVIEW_SANDBOX } from "@/shared/preview";
+import { previewStorage } from "./previewStorage";
 import { Button } from "@/components/ui/button";
 import { AppWindow, LoaderCircle } from "lucide-react";
 
@@ -12,7 +14,7 @@ type PreviewProps = {
   onReady: (versionId: string) => void;
   active?: string;
   unavailable?: string;
-  onFailure: (versionId?: string) => void;
+  onFailure: (versionId?: string, reason?: "error" | "timeout") => void;
 };
 
 const READY_TIMEOUT_MS = 15000;
@@ -28,36 +30,60 @@ export function PreviewPanel({
   onFailure,
 }: PreviewProps) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const current = useRef<HTMLIFrameElement>(null);
+  const [storageError, setStorageError] = useState(false);
   const pending =
     versionId && versionId !== active && versionId !== unavailable
       ? versionId
       : undefined;
 
   useLayoutEffect(() => {
-    if (!pending) return;
     const target = frame.current?.contentWindow;
+    const visible = current.current?.contentWindow;
+    const storage = () =>
+      previewStorage(projectId, () => setStorageError(true));
+    const live = storage();
+    const next = storage();
     let finished = false;
-    function finish(ready: boolean) {
+    let timeout: number;
+    let retried = false;
+    function fail(reason: "error" | "timeout") {
       if (finished || !pending) return;
-      finished = true;
-      if (ready) {
-        onReady(pending);
-      } else {
-        onFailure(pending);
+      window.clearTimeout(timeout);
+      if (!retried && navigator.onLine && frame.current) {
+        retried = true;
+        frame.current.src = frame.current.src;
+        timeout = window.setTimeout(() => fail("timeout"), READY_TIMEOUT_MS);
+        return;
       }
+      finished = true;
+      onFailure(pending, reason);
     }
     function receive(event: MessageEvent) {
-      if (!target || event.source !== target || event.origin !== "null") return;
-      if (event.data?.type === "mini-atoms:ready") finish(true);
-      if (event.data?.type === "mini-atoms:error") finish(false);
+      if (event.origin !== "null") return;
+      if (visible && event.source === visible) {
+        live.receive(visible, event.data, false);
+        return;
+      }
+      if (!target || event.source !== target || !pending || finished) return;
+      if (event.data?.type === "mini-atoms:ready") {
+        if (!next.commit() && frame.current) {
+          frame.current.src = frame.current.src;
+          return;
+        }
+        finished = true;
+        onReady(pending);
+      } else if (event.data?.type === "mini-atoms:error") fail("error");
+      else next.receive(target, event.data, true);
     }
     window.addEventListener("message", receive);
-    const timeout = window.setTimeout(() => finish(false), READY_TIMEOUT_MS);
+    if (pending)
+      timeout = window.setTimeout(() => fail("timeout"), READY_TIMEOUT_MS);
     return () => {
       window.clearTimeout(timeout);
       window.removeEventListener("message", receive);
     };
-  }, [pending, onReady, onFailure]);
+  }, [projectId, active, pending, onReady, onFailure]);
   const showRetry = !!versionId && versionId === unavailable;
   const frames = [active, pending].filter((id): id is string => !!id);
   const Icon = loading || pending ? LoaderCircle : AppWindow;
@@ -70,9 +96,9 @@ export function PreviewPanel({
       {frames.map((id) => (
         <iframe
           key={id}
-          ref={id === pending ? frame : undefined}
+          ref={id === pending ? frame : current}
           title={id === active ? "应用预览" : "正在准备应用预览"}
-          sandbox="allow-scripts"
+          sandbox={PREVIEW_SANDBOX}
           referrerPolicy="no-referrer"
           className={
             id === active
@@ -82,6 +108,11 @@ export function PreviewPanel({
           src={`/preview/${encodeURIComponent(projectId)}/${encodeURIComponent(id)}/index.html`}
         />
       ))}
+      {storageError && (
+        <div role="alert" className="absolute bottom-2 left-2 bg-white p-2">
+          浏览器本地存储不可用，数据可能无法保存。
+        </div>
+      )}
       {showRetry && (
         <div
           role="alert"

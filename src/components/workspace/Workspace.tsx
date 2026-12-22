@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { reportPreviewFailure } from "@/lib/projects";
 import { visibleProgress } from "@/lib/generation";
 import { ChatPanel } from "./ChatPanel";
 import { PreviewPanel } from "./PreviewPanel";
@@ -24,6 +25,26 @@ export function Workspace({ projectId }: { projectId: string }) {
     setReady(versionId);
     setUnavailable(undefined);
   }, []);
+  const onFailure = useCallback(
+    async (id?: string, reason?: "error" | "timeout") => {
+      setUnavailable(id);
+      if (!id || !reason || !navigator.onLine) return;
+      try {
+        if (reason === "timeout") {
+          const response = await fetch(
+            `/preview/${encodeURIComponent(projectId)}/${encodeURIComponent(id)}/index.html`,
+            { cache: "no-store", signal: AbortSignal.timeout(5000) },
+          );
+          if (!response.ok && response.status !== 404) return;
+        }
+        await reportPreviewFailure(projectId, id, reason);
+        retry();
+      } catch {
+        // Connectivity loss must leave the last mounted application usable.
+      }
+    },
+    [projectId, retry],
+  );
   const version = app?.publishedVersionId;
   // A missing published version unmounts the frame, including on access loss.
   if (!version && (ready || unavailable)) {
@@ -68,7 +89,7 @@ export function Workspace({ projectId }: { projectId: string }) {
         active={ready}
         unavailable={unavailable}
         onReady={onReady}
-        onFailure={setUnavailable}
+        onFailure={onFailure}
       />
     </main>
   );

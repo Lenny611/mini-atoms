@@ -93,3 +93,19 @@ export function submitChange(projectId: string, prompt: string) {
     projectId,
   );
 }
+
+export async function reportPreviewFailure(
+  projectId: string,
+  versionId: string,
+  reason: "error" | "timeout",
+) {
+  return request(
+    z.object({ rolledBack: z.boolean() }),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    },
+    `/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}/failure`,
+  );
+}

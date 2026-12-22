@@ -7,7 +7,7 @@ import { createProjectInput, projectAccepted } from "@/shared/schemas/projects";
 
 const headers = { "Cache-Control": "private, no-store" };
 
-function failure(status: number, code: string, message: string) {
+export function failure(status: number, code: string, message: string) {
   return NextResponse.json(
     { success: false, error: { code, message } },
     { status, headers },
@@ -20,6 +20,7 @@ export async function projectRequest(
     db: ReturnType<typeof getDatabase>,
     guestId: string,
   ) => Promise<unknown>,
+  status = request.method === "POST" ? 202 : 200,
 ) {
   try {
     const db = getDatabase();
@@ -30,10 +31,7 @@ export async function projectRequest(
     );
     const data = await run(db, guestId);
     if (data == null) return missingProject();
-    return NextResponse.json(
-      { success: true, data },
-      { status: request.method === "POST" ? 202 : 200, headers },
-    );
+    return NextResponse.json({ success: true, data }, { status, headers });
   } catch (error) {
     if (error instanceof Error && "code" in error) {
       if (error.code === "PROJECT_NOT_FOUND") return missingProject();

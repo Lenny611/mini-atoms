@@ -19,6 +19,7 @@ const fixed = new Set([
   "vite.config.ts",
   "tsconfig.json",
   "src/main.tsx",
+  "src/storage.ts",
   "src/base.css",
 ]);
 const excluded = new Set(["node_modules", "dist", "coverage", "cache"]);

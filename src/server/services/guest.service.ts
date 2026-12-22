@@ -47,3 +47,8 @@ export async function resolveGuest(
   });
   return guest.id;
 }
+
+export function matchesGuest(store: Pick<CookieStore, "get">, hash: string) {
+  const token = store.get(guestCookie)?.value;
+  return !!token && tokenHash(token) === hash;
+}

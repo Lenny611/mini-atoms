@@ -3,16 +3,13 @@ import { NextResponse } from "next/server";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../src/server/lib/local-env";
-import { generateCandidate } from "../src/server/agent/generate";
 import { readSources } from "../src/server/agent/files";
-import { projectFiles } from "../src/server/lib/project-files";
 import { resolveGuest } from "../src/server/services/guest.service";
 import { acceptPrompt } from "../src/server/services/project.service";
-import { claimNextJob } from "../src/server/services/job.service";
 import { runNextJob } from "../src/server/workers/generation";
 import { createTestDatabase } from "./helpers/database";
 
-test("B5 真实调用创建记账应用并在源码副本中增加分类统计", async () => {
+test("B5–B6 真实生成、发布记账应用并在同一项目增加分类统计", async () => {
   if (
     process.env.npm_lifecycle_event !== "test:generation" ||
     !process.env.DEEPSEEK_API_KEY?.trim()
@@ -23,7 +20,6 @@ test("B5 真实调用创建记账应用并在源码副本中增加分类统计",
   test.setTimeout(0);
   const { db, url, dispose } = await createTestDatabase();
   const root = dirname(fileURLToPath(url));
-  const files = projectFiles(root);
   try {
     const guest = await resolveGuest(db, new NextResponse().cookies, true);
     const first = await acceptPrompt(
@@ -35,25 +31,28 @@ test("B5 真实调用创建记账应用并在源码副本中增加分类统计",
     const initial = await db.job.findUniqueOrThrow({
       where: { id: first.jobId },
     });
-    expect(initial.progress, initial.reason ?? undefined).toBe(70);
-    const baseline = await files.candidateDirectory(
-      first.projectId,
-      first.jobId,
-    );
+    expect(initial.status, initial.reason ?? undefined).toBe("succeeded");
+    const baseline = (
+      await db.version.findFirstOrThrow({ where: { jobId: first.jobId } })
+    ).sourcePath;
     const original = await readSources(baseline);
     const template = await readSources("templates/react");
     expect(original["src/App.tsx"] !== template["src/App.tsx"]).toBe(true);
 
-    // Until B6 publishes versions, use a second isolated task with a copy of
-    // the first candidate. Neither job is marked as a published application.
-    const prompt = "增加按类别统计功能，保留原有记账操作。";
-    const edit = await acceptPrompt(db, guest, prompt);
-    expect((await claimNextJob(db))?.id).toBe(edit.jobId);
-    const candidate = await files.candidateDirectory(
-      edit.projectId,
-      edit.jobId,
+    const edit = await acceptPrompt(
+      db,
+      guest,
+      "增加按类别统计功能，保留原有记账操作。",
+      first.projectId,
     );
-    await generateCandidate(db, { ...edit, prompt, baseline, candidate });
+    await runNextJob(db, root);
+    const job = await db.job.findUniqueOrThrow({ where: { id: edit.jobId } });
+    expect(job.status, job.reason ?? undefined).toBe("succeeded");
+    const candidate = (
+      await db.version.findFirstOrThrow({
+        where: { jobId: edit.jobId, projectId: first.projectId, number: 2 },
+      })
+    ).sourcePath;
     const updated = await readSources(candidate);
     expect(Object.keys(original).every((path) => path in updated)).toBe(true);
     expect(
@@ -61,7 +60,7 @@ test("B5 真实调用创建记账应用并在源码副本中增加分类统计",
     ).toBe(true);
     const after = await readSources(baseline);
     expect(JSON.stringify(after) === JSON.stringify(original)).toBe(true);
-    expect(await db.version.count()).toBe(0);
+    expect(await db.version.count()).toBe(2);
   } finally {
     await dispose();
   }

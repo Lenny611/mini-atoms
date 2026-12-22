@@ -17,6 +17,7 @@ test("B4 环境变量可调整限额、超时与重试，拒绝无效配置", ()
   expect(modelLimits({})).toEqual({
     PROJECT_TOKEN_LIMIT: 100000,
     MODEL_TIMEOUT_MS: 120000,
+    MODEL_MAX_REPAIRS: 2,
     MODEL_MAX_RETRIES: 2,
   });
   expect(
@@ -28,6 +29,7 @@ test("B4 环境变量可调整限额、超时与重试，拒绝无效配置", ()
   ).toEqual({
     PROJECT_TOKEN_LIMIT: 500,
     MODEL_TIMEOUT_MS: 1000,
+    MODEL_MAX_REPAIRS: 2,
     MODEL_MAX_RETRIES: 0,
   });
   for (const config of [

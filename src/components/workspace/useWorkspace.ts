@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   promptMutationOptions,
@@ -65,6 +65,8 @@ export function useWorkspace(projectId: string) {
         ? app.lastJob.reason
         : undefined;
 
+  const { refetch } = project;
+  const retry = useCallback(() => void refetch(), [refetch]);
   return {
     app,
     job,
@@ -73,7 +75,7 @@ export function useWorkspace(projectId: string) {
     loading: !app && project.isFetching,
     failed:
       !app && !project.isFetching && (project.isError || project.isPaused),
-    retry: () => void project.refetch(),
+    retry,
     disabled: !app || !!job || change.isPending || interrupted,
     submit: async (prompt: string) => {
       await change.mutateAsync(prompt);

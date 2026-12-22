@@ -13,6 +13,7 @@ const limits = z.object({
     .positive()
     .max(2147483647)
     .default(120000),
+  MODEL_MAX_REPAIRS: z.coerce.number().int().min(0).max(5).default(2),
   MODEL_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
 });
 

@@ -47,6 +47,5 @@ export async function generateCandidate(db: PrismaClient, input: Generation) {
     prompt: codePrompt(prompt, sources, plan),
     validate: (result) => writeChanges(candidate, plan, result),
   });
-  // The candidate stays private until build and browser checks pass in B6.
-  await updateProgress(db, jobId, "代码已生成，等待构建验证", 70);
+  return updateProgress(db, jobId, "代码已生成，等待构建验证", 70);
 }

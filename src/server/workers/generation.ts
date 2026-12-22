@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import { verifyAndPublish } from "../agent/verify";
+import { VerificationError } from "../agent/build";
 import { generateCandidate } from "../agent/generate";
 import { ModelOutputError } from "../agent/protocol";
 import { DeepSeekConfigError, DeepSeekRequestError } from "../lib/deepseek";
@@ -88,13 +90,15 @@ export async function runNextJob(
         return true;
       }
     }
-    await generateCandidate(db, {
+    const input = {
       jobId: job.id,
       projectId: job.projectId,
       prompt: project.messages[0].content,
       candidate,
       baseline,
-    });
+    };
+    if (await generateCandidate(db, input))
+      await verifyAndPublish(db, input, dataRoot);
   } catch (error) {
     await stopJob(db, job.id, stopReason(error));
   }
@@ -109,6 +113,7 @@ function stopReason(error: unknown) {
     return error.message;
   if (error instanceof DeepSeekConfigError)
     return "平台尚未配置生成服务，请联系管理员。";
+  if (error instanceof VerificationError) return "应用未通过验证，请重试。";
   if (error instanceof ModelOutputError)
     return "生成结果未通过文件校验，请稍后重试。";
   return "无法处理应用源码，请检查本地存储或服务配置。";

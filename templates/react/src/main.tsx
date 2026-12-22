@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { initializeStorage } from "./storage";
 import "./base.css";
 import "./styles.css";
 
@@ -15,6 +16,7 @@ function Mounted() {
 }
 
 async function mount() {
+  await initializeStorage();
   const { default: App } = await import("./App");
   const root = document.getElementById("root");
   if (!root) throw new Error("缺少应用挂载节点");

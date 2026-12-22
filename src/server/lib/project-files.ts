@@ -13,7 +13,9 @@ async function ensureDirectory(path: string) {
   }
 }
 
-export function projectFiles(dataRoot = resolve("data")) {
+export function projectFiles(
+  dataRoot = resolve(process.env.MINI_ATOMS_DATA_ROOT || "data"),
+) {
   async function directory(
     projectId: string,
     kind: "candidates" | "versions",

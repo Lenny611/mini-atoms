@@ -32,15 +32,23 @@ npm run dev
 
 默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
 
+## B6 构建与浏览器验证
+
+Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome 可设置 `PLAYWRIGHT_CHANNEL=chrome`，否则在仓库根目录执行 `npx playwright install chromium`。不指定通道时 Worker 优先使用 Playwright Chromium，找不到时尝试本机 Chrome。保留平台和模板开发依赖。构建、浏览器验证均不为应用另开端口。
+
+- `npm run test:backend -- b6-` 独立验证类型、构建、表单、修复停止条件、发布与回退。
+- `PLAYWRIGHT_CHANNEL=chrome npm run test:worker -- preview.spec.ts` 通过真实工作台验证临时测试应用的交互、版本、权限和存储，需 3000 端口空闲。使用 Playwright Chromium 时省略通道设置。
+- 默认项目文件根目录为仓库的 data。测试服务通过 `MINI_ATOMS_DATA_ROOT` 指定隔离目录。若手动覆盖，Web 和 Worker 应使用相同绝对路径。
+
 ## B5 固定模板与生成
 
 平台和[应用模板](../templates/react/)各有独立的锁文件。只需在安装工程时和模板依赖变更时执行 `npm ci --prefix templates/react`。候选目录不复制 node_modules。运行 `npm run test:backend -- b5-` 独立验证模板副本、提示词、文件范围和缺密钥的停止路径。单独检查模板可用 `npm run typecheck --prefix templates/react` 与 `npm run build --prefix templates/react`。
 
 默认的 `npm run worker` 会处理队列中的真实用户需求，配置密钥后可能产生费用。只复验 B3 准备阶段时，用 `npm run worker -- --prepare-only`，该模式会领取任务并停在 10%，仅用于隔离测试库。已领取的任务不会自动再次入队。
 
-**真实生成测试需单独执行** `npm run test:generation`。使用临时库和真实模型，先创建记账应用，再以其候选源码副本测试分类统计需求。常规情况下共四次请求，可能重试。两轮用独立项目分别计量，结束时清理，未接入发布和跨版本交互验收。
+**真实生成测试需单独执行** `npm run test:generation`。使用临时库和真实模型，先创建记账应用，再在同一项目追加分类统计需求，检查两版发布与基线完整性。常规情况下共四次请求，重试和修复可能增加费用，共用一个项目额度。结束时清理，具体业务交互另验。
 
-## B4 模型配置
+## 模型配置
 
 在服务端进程设置环境变量，或在根目录创建已被 Git 忽略的 `.env.local`，格式见[不含密钥的示例](../.env.example)。独立 Worker 和真实调用测试加载该文件，进程中已设置的变量优先。Next.js 也会加载该文件。调整后重启相关进程。密钥不得使用 NEXT_PUBLIC_ 前缀。
 
@@ -49,6 +57,7 @@ npm run dev
 | `DEEPSEEK_API_KEY` | 无 | 仅真实请求需要，缺失时在发请求前停止 |
 | `PROJECT_TOKEN_LIMIT` | 100000 | 每应用累计已知 Token 限额，0 禁止受理和调用 |
 | `MODEL_TIMEOUT_MS` | 120000 | 单次请求超时，单位为毫秒 |
+| `MODEL_MAX_REPAIRS` | 2 | 每个任务验证失败后的修复轮数，支持 0–5，0 关闭修复 |
 | `MODEL_MAX_RETRIES` | 2 | 每次逻辑调用的额外重试次数，支持 0–5 |
 
 - `npm run test:backend -- b4-` 仅做离线验收，不需要密钥。常规测试不包含付费调用。
@@ -66,7 +75,7 @@ npm run worker
 
 Worker 用项目已有的 TypeScript 编译器生成 `out/worker/`，然后启动独立的 Node.js 进程，不监听 HTTP 端口。它会处理先前排队的任务，也会等待新任务。空闲时每秒检查一次。修改 Worker 源码后重启该命令。两个终端分别按 Ctrl+C 停止服务。
 
-正常生成从排队 0%、领取 5%、准备源码 10% 进入规划 20% 和生成 40%。候选源码完成后停在 70%，等待 B6 构建验证。快速阶段可能短于一次工作台轮询。未配置密钥会停止并说明原因。
+正常生成从排队 0%、领取 5%、准备源码 10% 进入规划 20% 和生成 40%。候选源码写入后为 70%，随后构建、验证并按需修复。发布落库时为 99%，工作台成功挂载后显示 100%。快速阶段可能短于一次工作台轮询。未配置密钥会停止并说明原因。
 
 ## B1 本地存储
 

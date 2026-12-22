@@ -52,3 +52,7 @@ export const apiError = z.object({
   success: z.literal(false),
   error: z.object({ code: z.string(), message: z.string().min(1) }),
 });
+
+export const previewFailure = z.strictObject({
+  reason: z.enum(["error", "timeout"]),
+});

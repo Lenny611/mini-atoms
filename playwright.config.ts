@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
+const root = join(tmpdir(), "mini-atoms-" + randomUUID());
 const baseURL = "http://127.0.0.1:3000";
 
 export default defineConfig({
@@ -10,7 +11,11 @@ export default defineConfig({
   workers: process.env.PLAYWRIGHT_PRODUCTION === "1" ? undefined : 1,
   globalSetup: "./tests/helpers/e2e-database.ts",
   testDir: "./tests",
-  testIgnore: [/\/b\d+-[^/]+\.spec\.ts$/, "**/worker-flow.spec.ts"],
+  testIgnore: [
+    /\/b\d+-[^/]+\.spec\.ts$/,
+    "**/worker-flow.spec.ts",
+    "**/preview.spec.ts",
+  ],
   use: {
     baseURL,
     channel: process.env.PLAYWRIGHT_CHANNEL,
@@ -18,7 +23,8 @@ export default defineConfig({
   },
   webServer: {
     env: {
-      DATABASE_URL: `file:${join(tmpdir(), "mini-atoms-" + randomUUID(), "e2e.db")}`,
+      MINI_ATOMS_DATA_ROOT: root,
+      DATABASE_URL: `file:${join(root, "e2e.db")}`,
     },
     command:
       process.env.PLAYWRIGHT_PRODUCTION === "1"

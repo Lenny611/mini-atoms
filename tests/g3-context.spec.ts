@@ -115,7 +115,6 @@ test("G3 从运行项独立组装上下文，隔离会话并按需读取前序�
     expect(second.stage).toBe("generate");
     expect(second.task).toEqual(plan.tasks[1]);
     expect(JSON.parse(second.prompt.split("\n").at(-1)!)).toEqual({
-      prompt: request,
       spec: renderSpec(plan.spec),
       task: plan.tasks[1],
       sourceIndex: {
@@ -127,6 +126,7 @@ test("G3 从运行项独立组装上下文，隔离会话并按需读取前序�
       "地球",
       "火星",
       "编写数据模块",
+      request,
       "旧版需求",
       "上次回复",
       "下一轮需求",

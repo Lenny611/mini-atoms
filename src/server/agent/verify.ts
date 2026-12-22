@@ -1,6 +1,10 @@
 import type { PrismaClient } from "@prisma/client";
 import { modelLimits } from "../lib/model-config";
 import { updateProgress } from "../services/job.service";
+import { listTasks } from "../services/task.service";
+import { checkBudget } from "../services/usage.service";
+import { readJobSpec } from "./planning";
+import { MAX_PLAN_FILES, ModelOutputError } from "./protocol";
 import { publishVersion } from "../services/version.service";
 import { buildAndVerify, VerificationError } from "./build";
 import { readSources, writeChanges } from "./files";
@@ -12,7 +16,6 @@ type Task = {
   projectId: string;
   jobId: string;
   candidate: string;
-  prompt: string;
 };
 const stages = {
   typecheck: "检查代码类型",
@@ -23,9 +26,10 @@ const stages = {
 // Only files named by the diagnostic can be rewritten. For pathless
 // diagnostics start at the application entry and, for builds, its stylesheet.
 export function repairContext(
-  prompt: string,
+  spec: string,
   sources: Record<string, string>,
   error: VerificationError,
+  changedPaths: readonly string[] = [],
 ) {
   const paths = new Set<string>();
   for (const [path] of error.message.matchAll(
@@ -44,10 +48,11 @@ export function repairContext(
   return {
     selected,
     prompt: repairPrompt(
-      prompt,
+      spec,
       selected,
       error.stage + " " + error.message,
       sourceIndex(others),
+      changedPaths,
     ),
   };
 }
@@ -57,8 +62,10 @@ export async function verifyAndPublish(
   task: Task,
   dataRoot?: string,
 ) {
-  const { projectId, jobId, candidate, prompt } = task;
-  const limit = modelLimits().MODEL_MAX_REPAIRS;
+  const { projectId, jobId, candidate } = task;
+  const { MODEL_MAX_REPAIRS: limit, PROJECT_TOKEN_LIMIT } = modelLimits();
+  let spec: string | undefined;
+  let changedPaths = new Set<string>();
   async function progress(stage: string, value: number) {
     if (!(await updateProgress(db, jobId, stage, value)))
       throw new Error("任务已停止");
@@ -77,16 +84,34 @@ export async function verifyAndPublish(
     } catch (error) {
       if (!(error instanceof VerificationError) || round >= limit) throw error;
       await progress("正在优化应用", start + 3);
+      if (!spec) {
+        // Check budget before loading private documents for the first repair.
+        await checkBudget(db, { projectId, jobId }, PROJECT_TOKEN_LIMIT);
+        spec = await readJobSpec({ projectId, jobId, dataRoot });
+        const tasks = await listTasks(db, { projectId, jobId });
+        if (!tasks.length || tasks.some((t) => t.status !== "completed"))
+          throw new Error("任务尚未交付");
+        changedPaths = new Set(
+          tasks.flatMap((t) => t.files.map((f) => f.path)),
+        );
+      }
       const sources = await readSources(candidate);
-      const repair = repairContext(prompt, sources, error);
+      const repair = repairContext(spec, sources, error, [...changedPaths]);
       await callModel(db, {
         projectId,
         jobId,
         stage: "repair",
         round: round + 1,
         prompt: repair.prompt,
-        validate: (code) =>
-          writeChanges(
+        validate: async (code) => {
+          const nextPaths = new Set(changedPaths);
+          for (const file of code.files) nextPaths.add(file.path);
+          if (nextPaths.size > MAX_PLAN_FILES)
+            throw new ModelOutputError(
+              "修复超出累计变更文件上限",
+              "REPAIR_FILE_LIMIT",
+            );
+          await writeChanges(
             candidate,
             {
               summary: "修复验证问题",
@@ -99,7 +124,9 @@ export async function verifyAndPublish(
               })),
             },
             code,
-          ),
+          );
+          changedPaths = nextPaths;
+        },
       });
     }
   }

@@ -9,6 +9,13 @@ import { MAX_SPEC_CHARS, renderSpec, type ModelOutput } from "./protocol";
 
 type Scope = { projectId: string; jobId: string; dataRoot?: string };
 
+export async function readJobSpec({ projectId, jobId, dataRoot }: Scope) {
+  const spec = await projectFiles(dataRoot).readSpec(projectId, jobId);
+  if (!spec.trim() || spec.length > MAX_SPEC_CHARS)
+    throw new Error("应用说明缺失或超过输入上限");
+  return spec;
+}
+
 export async function planningBase(db: PrismaClient, scope: Scope) {
   const { projectId, jobId, dataRoot } = scope;
   const { baseVersion, project } = await db.job.findUniqueOrThrow({
@@ -33,13 +40,8 @@ export async function planningBase(db: PrismaClient, scope: Scope) {
     throw new Error("规划基线已经失效");
   // Versions published before G2 have no task rows or SPEC.
   const previousSpec = baseVersion?.job._count.tasks
-    ? await projectFiles(dataRoot).readSpec(projectId, baseVersion.jobId)
+    ? await readJobSpec({ projectId, jobId: baseVersion.jobId, dataRoot })
     : undefined;
-  if (
-    previousSpec !== undefined &&
-    (!previousSpec.trim() || previousSpec.length > MAX_SPEC_CHARS)
-  )
-    throw new Error("基线应用说明缺失或超过输入上限");
   return { isModification: !!baseVersion, previousSpec };
 }
 

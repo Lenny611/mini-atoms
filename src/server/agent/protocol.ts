@@ -94,6 +94,7 @@ export type ModelOutputErrorCode =
   | "EMPTY_OUTPUT"
   | "INVALID_JSON"
   | "PLAN_LIMIT"
+  | "REPAIR_FILE_LIMIT"
   | "INVALID_SCHEMA"
   | "FILE_MISMATCH"
   | "INPUT_LIMIT"

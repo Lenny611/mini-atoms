@@ -113,6 +113,13 @@ export async function callModel(
       if (wait === null) throw error;
       if (kind === "taskPlan" && error instanceof PlanLimitError) {
         feedback = `\n上次规划超限。${error.message}。保留核心交互，简化实现后重新提交完整计划。`;
+      } else if (
+        stage === "repair" &&
+        error instanceof ModelOutputError &&
+        error.code === "REPAIR_FILE_LIMIT"
+      ) {
+        feedback =
+          "\n上次修复超出累计变更文件数上限。优先修复 changedPaths 中的文件，不得超出上限。";
       } else if (error instanceof ModelOutputError) {
         feedback =
           stage === "plan"

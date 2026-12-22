@@ -67,6 +67,9 @@ test("G3 修复只包含诊断文件正文，其他文件保留接口摘要", ()
     sources,
     new VerificationError("typecheck", path + "(1,2): error TS2322"),
   );
+  expect(JSON.parse(repair.prompt.split("\n").at(-1)!)).toMatchObject({
+    spec: "切换行星",
+  });
   expect(repair.selected).toEqual({ [path]: sources[path] });
   expect(repair.prompt).toContain("错误位置");
   expect(repair.prompt).toContain("planets");

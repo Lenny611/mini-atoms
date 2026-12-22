@@ -5,6 +5,7 @@ import { publishVersion } from "../services/version.service";
 import { buildAndVerify, VerificationError } from "./build";
 import { readSources, writeChanges } from "./files";
 import { callModel } from "./model";
+import { sourceIndex } from "./source-index";
 import { repairPrompt } from "./prompts";
 
 type Task = {
@@ -18,6 +19,38 @@ const stages = {
   build: "构建应用",
   runtime: "验证应用启动",
 };
+
+// Only files named by the diagnostic can be rewritten. For pathless
+// diagnostics start at the application entry and, for builds, its stylesheet.
+export function repairContext(
+  prompt: string,
+  sources: Record<string, string>,
+  error: VerificationError,
+) {
+  const paths = new Set<string>();
+  for (const [path] of error.message.matchAll(
+    /src\/[\p{L}\p{N}_./-]+\.(?:tsx?|css)(?![\p{L}\p{N}_./-])/gu,
+  )) {
+    if (Object.hasOwn(sources, path)) paths.add(path);
+  }
+  if (!paths.size) {
+    paths.add("src/App.tsx");
+    if (error.stage === "build") paths.add("src/styles.css");
+  }
+  const selected: Record<string, string> = {};
+  const others: Record<string, string> = {};
+  for (const [file, source] of Object.entries(sources))
+    (paths.has(file) ? selected : others)[file] = source;
+  return {
+    selected,
+    prompt: repairPrompt(
+      prompt,
+      selected,
+      error.stage + " " + error.message,
+      sourceIndex(others),
+    ),
+  };
+}
 
 export async function verifyAndPublish(
   db: PrismaClient,
@@ -45,16 +78,13 @@ export async function verifyAndPublish(
       if (!(error instanceof VerificationError) || round >= limit) throw error;
       await progress("正在优化应用", start + 3);
       const sources = await readSources(candidate);
+      const repair = repairContext(prompt, sources, error);
       await callModel(db, {
         projectId,
         jobId,
         stage: "repair",
         round: round + 1,
-        prompt: repairPrompt(
-          prompt,
-          sources,
-          error.stage + " " + error.message,
-        ),
+        prompt: repair.prompt,
         validate: (code) =>
           writeChanges(
             candidate,
@@ -62,7 +92,9 @@ export async function verifyAndPublish(
               summary: "修复验证问题",
               files: code.files.map(({ path }) => ({
                 path,
-                action: Object.hasOwn(sources, path) ? "modify" : "create",
+                action: Object.hasOwn(repair.selected, path)
+                  ? "modify"
+                  : "create",
                 description: "修复",
               })),
             },

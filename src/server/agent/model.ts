@@ -1,8 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
-import { isRetryable, type ModelStage } from "../lib/deepseek";
+import { buildRequest, isRetryable, type ModelStage } from "../lib/deepseek";
 import { modelLimits } from "../lib/model-config";
-import { runAttempt } from "./attempt";
+import { remainingInput, runAttempt } from "./attempt";
 import {
   MODEL_PROTOCOLS,
   ModelOutputError,
@@ -39,7 +39,8 @@ type CodeCall = ModelCall & {
 export function retryDelayMs(error: unknown, retries: number, limit: number) {
   if (
     retries >= limit ||
-    (error instanceof ModelOutputError && error.code === "OUTPUT_TRUNCATED") ||
+    (error instanceof ModelOutputError &&
+      ["OUTPUT_TRUNCATED", "INPUT_LIMIT"].includes(error.code)) ||
     !(isRetryable(error) || error instanceof ModelOutputError)
   )
     return null;
@@ -69,6 +70,14 @@ export async function callModel(
   let feedback = "";
   for (let attempt = 0; ; attempt++) {
     try {
+      const request = { stage, system: system + feedback, prompt };
+      if (kind === "taskPlan" || stage === "repair")
+        remainingInput(
+          buildRequest({
+            ...request,
+            maxTokens: stage === "plan" ? 4096 : 16384,
+          }),
+        );
       return await runAttempt(
         db,
         {
@@ -79,7 +88,7 @@ export async function callModel(
           round: call.round,
           attempt: attempt + 1,
         },
-        { stage, system: system + feedback, prompt },
+        request,
         async (choice) => {
           const content = choice?.message?.content ?? null;
           const finish = choice?.finish_reason ?? "";

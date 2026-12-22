@@ -92,10 +92,11 @@ export async function prepareCandidate(
 
 export async function readSources(
   candidateDir: string,
+  selected?: ReadonlySet<string>,
 ): Promise<Record<string, string>> {
   const sources: Record<string, string> = {};
   for (const path of await inventory(candidateDir)) {
-    if (writable(path))
+    if (writable(path) && (!selected || selected.has(path)))
       sources[path] = await readFile(join(candidateDir, path), "utf8");
   }
   return sources;

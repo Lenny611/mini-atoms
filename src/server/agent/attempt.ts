@@ -30,6 +30,14 @@ type Payload<T> = T extends unknown
 type Request = Payload<Parameters<typeof requestCompletion>[0]>;
 type Completion = OpenAI.Chat.ChatCompletion;
 
+// Count the serialized envelope, including JSON escaping, before sending it.
+export function remainingInput(body: unknown) {
+  const remaining = 32000 - JSON.stringify(body).length;
+  if (remaining < 0)
+    throw new ModelOutputError("模型请求超过输入限制", "INPUT_LIMIT");
+  return remaining;
+}
+
 function elapsed(start: number) {
   return Math.round(performance.now() - start);
 }

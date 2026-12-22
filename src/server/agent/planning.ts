@@ -1,10 +1,11 @@
 import type { PrismaClient } from "@prisma/client";
 import { projectFiles } from "../lib/project-files";
 import { listTasks, saveTasks } from "../services/task.service";
-import { validateTaskPlan } from "./files";
+import { sourceIndex } from "./source-index";
+import { readSources, validateTaskPlan } from "./files";
 import { callModel } from "./model";
 import { taskPlanPrompt } from "./prompts";
-import { renderSpec, type ModelOutput } from "./protocol";
+import { MAX_SPEC_CHARS, renderSpec, type ModelOutput } from "./protocol";
 
 type Scope = { projectId: string; jobId: string; dataRoot?: string };
 
@@ -34,6 +35,11 @@ export async function planningBase(db: PrismaClient, scope: Scope) {
   const previousSpec = baseVersion?.job._count.tasks
     ? await projectFiles(dataRoot).readSpec(projectId, baseVersion.jobId)
     : undefined;
+  if (
+    previousSpec !== undefined &&
+    (!previousSpec.trim() || previousSpec.length > MAX_SPEC_CHARS)
+  )
+    throw new Error("基线应用说明缺失或超过输入上限");
   return { isModification: !!baseVersion, previousSpec };
 }
 
@@ -67,18 +73,22 @@ export async function planTasks(
   db: PrismaClient,
   scope: Scope,
   prompt: string,
-  sourceIndex: Record<string, string>,
 ) {
   const { isModification, previousSpec } = await planningBase(db, scope);
+  const candidate = await projectFiles(scope.dataRoot).candidateDirectory(
+    scope.projectId,
+    scope.jobId,
+  );
+  const index = sourceIndex(await readSources(candidate));
   const plan = await callModel(db, {
     projectId: scope.projectId,
     jobId: scope.jobId,
     stage: "plan",
     protocol: "taskPlan",
-    prompt: taskPlanPrompt(prompt, sourceIndex, isModification, previousSpec),
-    validate: (result) => validateTaskPlan(result, sourceIndex, isModification),
+    prompt: taskPlanPrompt(prompt, index, isModification, previousSpec),
+    validate: (result) => validateTaskPlan(result, index, isModification),
   });
-  await persistPlan(db, scope, plan, sourceIndex);
+  await persistPlan(db, scope, plan, index);
 }
 
 export async function taskDocuments(

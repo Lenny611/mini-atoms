@@ -44,7 +44,11 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 
 **改造进度**　G1 已完成调用诊断和思考开关，G2 已独立实现规划和[任务持久化](docs/decisions/016-task-persistence.md)。　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。规划和修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，按[改造计划](docs/plans/004-task-generation.md)在 G4 接入 Worker。
 
-G2 的规划入口一次生成 SPEC 与有序任务，校验后将 SPEC.md 放在 `data/projects/<projectId>/metadata/<jobId>/`，SQLite Task 表保存目标、验收条件、依赖、可写文件、顺序和执行状态。只读工具首次访问时按当前任务取得快照，虚拟 plan.json 反映当时的任务列表与状态。后续任务通过新快照读取前序成果。停止 Job 时同步停止运行中的子任务，未全部交付的计划无法发布。独立上下文构建和 Worker 串行执行分别在 G3、G4 接入。
+G2 的规划入口一次生成 SPEC 与有序任务，校验后将 SPEC.md 放在 `data/projects/<projectId>/metadata/<jobId>/`，SQLite Task 表保存目标、验收条件、依赖、可写文件、顺序和执行状态。只读工具首次访问时按当前任务取得快照，虚拟 plan.json 反映当时的任务列表与状态。后续任务通过新快照读取前序成果。停止 Job 时同步停止运行中的子任务，未全部交付的计划无法发布。Worker 串行执行待 G4 接入。
+
+G3 的[规划入口](src/server/agent/planning.ts)根据模板或已发布版本的候选副本生成[路径与接口摘要](src/server/agent/source-index.ts)，追加需求时带上版 SPEC。[独立会话](src/server/agent/task-context.ts)按项目、Job、运行中的 Task 读取本轮需求、SPEC、任务及依赖与目标的接口摘要。[工具循环](src/server/agent/tool-loop.ts)每项新建消息列表，最多 5 轮读取，随后关闭工具做最终交付。摘要每文件最多 1,500 字符，省略声明时会提示。推导可能得到 any，接口不明确时需读取源码。修改已有文件前提示模型读取原文。
+
+新规划、子任务和 B6 修复每次请求序列化后最多 32,000 个 JavaScript 字符。超限停止，不原样重试。B6 修复仅发送诊断指向的业务文件正文，其他文件发送接口摘要。缺少路径时选取 App 入口，构建错误另带主样式。未提供正文的已有文件禁止覆盖。这可能限制无路径运行错误的修复范围。
 
 下文描述当前运行版本。
 

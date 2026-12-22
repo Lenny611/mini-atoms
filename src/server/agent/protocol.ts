@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const MAX_SPEC_CHARS = 3000;
 const nonBlank = z.string().regex(/\S/);
 const fileSchema = z.strictObject({
   path: nonBlank,
@@ -26,7 +27,7 @@ export const taskSchema = z.strictObject({
 });
 
 export const taskPlanSchema = z.strictObject({
-  spec: specSchema.refine((spec) => renderSpec(spec).length <= 3000),
+  spec: specSchema.refine((spec) => renderSpec(spec).length <= MAX_SPEC_CHARS),
   tasks: z.array(taskSchema).min(1),
 });
 
@@ -67,6 +68,7 @@ export type ModelOutputErrorCode =
   | "INVALID_JSON"
   | "INVALID_SCHEMA"
   | "FILE_MISMATCH"
+  | "INPUT_LIMIT"
   | "TOOL_ERROR"
   | "INVALID_OUTPUT";
 

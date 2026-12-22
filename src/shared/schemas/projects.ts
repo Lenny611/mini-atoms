@@ -31,6 +31,7 @@ export const projectDetails = projectList.element.extend({
         id: z.string().min(1),
         status: z.literal("succeeded"),
         versionId,
+        versionNumber: z.number().int().positive(),
       }),
       z.object({
         id: z.string().min(1),

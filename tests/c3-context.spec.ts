@@ -100,6 +100,13 @@ test("C3 原文仅用于规划，修复保留 SPEC 且重验通过，累计第�
           where: { projectId: job.projectId, role: "user", content: prompt },
         }),
       ).toBe(1);
+      const messages = await db.message.findMany({
+        where: { projectId: job.projectId, role: "assistant" },
+      });
+      expect(messages).toHaveLength(1);
+      expect(messages[0].version).toBe(version.number);
+      expect(messages[0].content).toContain("DEFERRED_ONLY");
+      expect(messages[0].content).not.toContain("RAW_ONLY");
       return { version, lengths: requests.map((request) => request.length) };
     }
     const short = await create("RAW_ONLY");

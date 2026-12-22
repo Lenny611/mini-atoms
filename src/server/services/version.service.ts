@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { cp, lstat, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PrismaClient } from "@prisma/client";
+import type { ModelOutput } from "../agent/protocol";
 import { prepareCandidate } from "../agent/files";
 import { projectFiles } from "../lib/project-files";
 
@@ -29,10 +30,24 @@ async function copyBuild(source: string, dest: string) {
   }
 }
 
+type Delivery = ModelOutput<"taskPlan">["delivery"];
+
+function versionMessage(delivery?: Delivery) {
+  if (!delivery) return "应用已通过验证，可以在右侧预览。";
+  const { scope, simplified, deferred, limitations } = delivery;
+  const lines = ["本版范围　" + scope.trim()];
+  if (simplified.length) lines.push("简化方式　" + simplified.join("、"));
+  if (deferred.length) lines.push("暂未实现　" + deferred.join("、"));
+  if (limitations.length) lines.push("能力限制　" + limitations.join("、"));
+  if (deferred.length) lines.push("可继续对话追加。");
+  return lines.join("\n");
+}
+
 export async function publishVersion(
   db: PrismaClient,
   jobId: string,
   dataRoot?: string,
+  delivery?: Delivery,
 ) {
   const job = await db.job.findUniqueOrThrow({
     where: { id: jobId, status: "running" },
@@ -74,7 +89,7 @@ export async function publishVersion(
           messages: {
             create: {
               role: "assistant",
-              content: "应用已通过验证，可以在右侧预览。",
+              content: versionMessage(delivery),
               version: number,
             },
           },

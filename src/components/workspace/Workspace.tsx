@@ -52,6 +52,14 @@ export function Workspace({ projectId }: { projectId: string }) {
     setUnavailable(undefined);
   }
   const switching = !!version && version !== ready;
+  // Keep the previous delivery visible until its replacement actually mounts.
+  const messages = app?.messages ?? [];
+  const pendingNumber =
+    switching &&
+    app?.lastJob?.status === "succeeded" &&
+    app.lastJob.versionId === version
+      ? app.lastJob.versionNumber
+      : undefined;
   const completed =
     app?.lastJob?.status === "succeeded" &&
     app.lastJob.versionId === version &&
@@ -70,7 +78,11 @@ export function Workspace({ projectId }: { projectId: string }) {
     <main className="grid h-dvh grid-cols-[clamp(320px,27vw,480px)_minmax(0,1fr)] overflow-hidden bg-[#f7f7f8] max-sm:grid-cols-1 max-sm:grid-rows-2">
       <ChatPanel
         name={app?.name}
-        messages={app?.messages ?? []}
+        messages={
+          pendingNumber === undefined
+            ? messages
+            : messages.filter((message) => message.version !== pendingNumber)
+        }
         loading={loading}
         loadFailed={failed}
         interrupted={interrupted}

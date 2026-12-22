@@ -42,7 +42,9 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 
 ### 模型调用与生成策略
 
-[决策 017](docs/decisions/017-generation-complexity.md)已确定由规划阶段简化范围、平台校验规模、生成与修复阶段遵守本轮范围。[C1](docs/plans/005-generation-complexity.md) 已在规划结果中增加 delivery。planTasks 保存原格式的 SPEC 和任务后单独返回本轮说明。C2 在解析响应和写入前校验同一份规划协议。每轮最多 5 个任务、8 个不同变更文件。超限记录 PLAN_LIMIT，只反馈超限项的数量和上限，复用规划请求的重试预算。C3 将同一上限用于修复。版本消息留待 C4。
+[决策 017](docs/decisions/017-generation-complexity.md)已确定由规划阶段简化范围、平台校验规模、生成与修复阶段遵守本轮范围。[C1](docs/plans/005-generation-complexity.md) 已在规划结果中增加 delivery。planTasks 保存原格式的 SPEC 和任务后单独返回本轮说明。C2 在解析响应和写入前校验同一份规划协议。每轮最多 5 个任务、8 个不同变更文件。超限记录 PLAN_LIMIT，只反馈超限项的数量和上限，复用规划请求的重试预算。C3 将同一上限用于修复。
+
+C4 将本轮交付说明沿 Worker 调用链传至发布事务，和版本一起保存为一条对话消息。仅从 delivery 生成纯文本，省略空项。项目详情在上次成功任务中同时返回版本 ID 和版本号，工作台按版本号暂时隐藏尚未挂载的消息，预览就绪后再显示。发布失败不会新增消息，挂载失败回退时仅将对应说明改成失败原因并移除版本号。说明描述规划范围，业务交互仍需实际验收。
 
 **改造进度**　G1 已完成调用诊断和思考开关，G2 已独立实现规划和[任务持久化](docs/decisions/016-task-persistence.md)。　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。规划和修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，已在 [G4](docs/plans/004-task-generation.md) 接入 Worker。
 

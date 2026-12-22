@@ -32,8 +32,8 @@ export async function generateCandidate(
   await prepareCandidate(baseline ?? resolve("templates/react"), candidate);
   if (!(await updateProgress(db, jobId, "分析需求与规划任务", 20)))
     return false;
-  await planTasks(db, input, prompt);
-  return generateTasks(db, input);
+  const delivery = await planTasks(db, input, prompt);
+  return (await generateTasks(db, input)) ? delivery : false;
 }
 
 export async function generateTasks(

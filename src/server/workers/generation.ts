@@ -98,8 +98,13 @@ export async function runNextJob(
       dataRoot,
       baseline,
     };
-    if (await generateCandidate(db, input))
-      await verifyAndPublish(db, input, dataRoot);
+    const delivery = await generateCandidate(db, input);
+    if (delivery)
+      await verifyAndPublish(
+        db,
+        { jobId: job.id, projectId: job.projectId, candidate, delivery },
+        dataRoot,
+      );
   } catch (error) {
     await stopJob(db, job.id, stopReason(error));
   }

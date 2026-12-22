@@ -4,7 +4,7 @@ import { updateProgress } from "../services/job.service";
 import { listTasks } from "../services/task.service";
 import { checkBudget } from "../services/usage.service";
 import { readJobSpec } from "./planning";
-import { MAX_PLAN_FILES, ModelOutputError } from "./protocol";
+import { MAX_PLAN_FILES, ModelOutputError, type ModelOutput } from "./protocol";
 import { publishVersion } from "../services/version.service";
 import { buildAndVerify, VerificationError } from "./build";
 import { readSources, writeChanges } from "./files";
@@ -16,6 +16,7 @@ type Task = {
   projectId: string;
   jobId: string;
   candidate: string;
+  delivery?: ModelOutput<"taskPlan">["delivery"];
 };
 const stages = {
   typecheck: "检查代码类型",
@@ -131,5 +132,5 @@ export async function verifyAndPublish(
     }
   }
   await progress("发布应用", 98);
-  return publishVersion(db, jobId, dataRoot);
+  return publishVersion(db, jobId, dataRoot, task.delivery);
 }

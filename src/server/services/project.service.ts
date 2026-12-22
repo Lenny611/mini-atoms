@@ -70,7 +70,7 @@ export async function getProjectDetails(
           progress: true,
           stage: true,
           reason: true,
-          output: { select: { id: true } },
+          output: { select: { id: true, number: true } },
         },
       },
     },
@@ -90,7 +90,12 @@ export async function getProjectDetails(
           reason: last.reason || "任务已停止。",
         }
       : last?.output
-        ? { id: last.id, status: last.status, versionId: last.output.id }
+        ? {
+            id: last.id,
+            status: last.status,
+            versionId: last.output.id,
+            versionNumber: last.output.number,
+          }
         : null;
   return {
     ...details,

@@ -27,7 +27,7 @@ export default function App(){
   </form>
 }`;
 
-test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
+test("B6/G4/C4 分任务生成、单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
   page,
   context,
   request,
@@ -66,8 +66,22 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
     const bar = p.getByRole("progressbar");
     await expect(bar).toHaveAttribute("value", "5");
     await expect(p.locator("iframe")).toHaveCount(0);
-    const first = await verifyAndPublish(db, task, root);
+    const original = "记录支出并查看合计";
+    const first = await verifyAndPublish(
+      db,
+      {
+        ...task,
+        delivery: {
+          scope: original,
+          simplified: [],
+          deferred: [],
+          limitations: [],
+        },
+      },
+      root,
+    );
     await expect(bar).toHaveAttribute("value", "100", { timeout: 12000 });
+    await expect(p.getByRole("article")).toContainText(original);
     const url = "/preview/" + task.projectId + "/" + first.id + "/";
     const html = await context.request.get(url + "index.html");
     expect(html.status()).toBe(200);
@@ -129,16 +143,17 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
     const sources = await readSources(edit.candidate);
     const app = "src/App.tsx";
     const css = "src/styles.css";
+    const delivery = {
+      scope: "按餐饮和交通分别汇总",
+      simplified: ["分类统计采用文字合计"],
+      deferred: ["导出账单"],
+      limitations: ["当前模板不支持云端同步"],
+    };
     await persistPlan(
       db,
       scope,
       {
-        delivery: {
-          scope: "分类统计",
-          simplified: [],
-          deferred: [],
-          limitations: [],
-        },
+        delivery,
         spec: {
           goal: "增加按类别统计",
           interfaces: "保留 rows 数据结构",
@@ -200,6 +215,8 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
           "src",
           url + "index.html",
         );
+        await expect(next.getByRole("article")).toContainText(original);
+        await expect(next.getByRole("log")).not.toContainText(delivery.scope);
         await add(next, "交通", "5", 25);
         await expect(frame.locator("p")).toHaveCount(0);
         await expect(next.getByRole("main").getByRole("alert")).toHaveCount(0);
@@ -239,12 +256,14 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
       },
       { times: 1 },
     );
-    const second = await verifyAndPublish(db, edit, root);
+    const second = await verifyAndPublish(db, { ...edit, delivery }, root);
     try {
       await expect(next.getByText("正在加载新版本…")).toBeVisible({
         timeout: 10000,
       });
       await expect(next.getByText("100%", { exact: true })).toHaveCount(0);
+      await expect(next.getByRole("article")).toHaveCount(1);
+      await expect(next.getByRole("log")).not.toContainText(delivery.scope);
       await expect(frame.locator("output")).toHaveText("合计 25");
     } finally {
       resume();
@@ -254,6 +273,22 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
       "src",
       "/preview/" + task.projectId + "/" + second.id + "/index.html",
     );
+    async function checkDelivery(view: typeof next) {
+      const articles = view.getByRole("article");
+      await expect(articles).toHaveCount(2);
+      await expect(articles.first()).toContainText(original);
+      const latest = articles.last();
+      for (const text of [
+        delivery.scope,
+        ...delivery.simplified,
+        ...delivery.deferred,
+        ...delivery.limitations,
+        "版本 2",
+      ])
+        await expect(latest).toContainText(text);
+      await expect(latest).not.toContainText("保留 rows 数据结构");
+    }
+    await checkDelivery(next);
     await expect(frame.locator("p")).toHaveText("餐饮 12 交通 13");
     await expect(frame.locator("p")).toHaveCSS("font-weight", "700");
     await add(next, "餐饮", "1", 26);
@@ -284,6 +319,10 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
       .frameLocator('iframe[title="应用预览"]')
       .locator("output");
     await expect(sum).toHaveText("合计 26");
+    await checkDelivery(reopened);
+    await reopened.reload();
+    await expect(sum).toHaveText("合计 26");
+    await checkDelivery(reopened);
     await reopened.goto("/");
     await reopened.getByRole("textbox").fill("另一个记账本");
     await reopened.getByRole("button", { name: "发送" }).click();
@@ -310,6 +349,10 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
     await reopened.reload();
     await expect(sum).toHaveText("合计 26");
     await expect(reopened.getByRole("progressbar")).toHaveCount(0);
+    await expect(reopened.getByRole("log")).not.toContainText(delivery.scope);
+    await expect(reopened.getByRole("log")).not.toContainText("版本 2");
+    await expect(reopened.getByRole("log")).toContainText(original);
+    await expect(reopened.getByRole("log")).toContainText("版本 1");
 
     // A silent first launch should time out twice, then clear the pointer.
     const independentHtml = await readFile(

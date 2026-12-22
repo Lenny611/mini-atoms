@@ -77,7 +77,7 @@ test("B6.4/B6.6 构建完整后发布，回退校验归属与当前指针，不�
     expect(await snapshot()).toMatchObject({
       publishedVersionId: second.id,
       activeJob: null,
-      lastJob: { status: "succeeded", versionId: second.id },
+      lastJob: { status: "succeeded", versionId: second.id, versionNumber: 2 },
     });
     expect((await snapshot())?.messages.at(-1)).toMatchObject({ version: 2 });
     expect(await rollbackVersion(db, other, projectId, second.id)).toBe(false);

@@ -1,3 +1,5 @@
+import { checkProjectBudget } from "./usage.service";
+import { modelLimits } from "../lib/model-config";
 import { createProjectInput } from "../../shared/schemas/projects";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
@@ -137,6 +139,7 @@ export function acceptPrompt(
     )
       throw new PromptError("JOB_ACTIVE");
 
+    await checkProjectBudget(tx, project.id, modelLimits().PROJECT_TOKEN_LIMIT);
     await appendMessage(tx, guestId, project.id, "user", content);
     const job = await tx.job.create({
       data: {

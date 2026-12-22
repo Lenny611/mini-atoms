@@ -10,5 +10,5 @@
     "incremental": false,
     "plugins": []
   },
-  "include": ["src/server/workers/main.ts"]
+  "include": ["src/server/workers/main.ts", "src/server/agent/model.ts"]
 }

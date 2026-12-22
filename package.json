@@ -20,7 +20,8 @@
     "db:generate": "prisma generate",
     "build:worker": "tsc -p tsconfig.worker.json",
     "worker": "npm run build:worker && node out/worker/server/workers/main.js",
-    "test:worker": "npm run build:worker && playwright test --config playwright.worker.config.ts"
+    "test:worker": "npm run build:worker && playwright test --config playwright.worker.config.ts",
+    "test:model": "playwright test --config playwright.model.config.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -30,6 +31,7 @@
     "clsx": "^2.1.1",
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
+    "openai": "^7.80.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwind-merge": "^3.7.3",

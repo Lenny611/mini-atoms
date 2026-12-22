@@ -37,6 +37,8 @@ export async function projectRequest(
   } catch (error) {
     if (error instanceof Error && "code" in error) {
       if (error.code === "PROJECT_NOT_FOUND") return missingProject();
+      if (error.code === "BUDGET_EXCEEDED")
+        return failure(429, "BUDGET_EXCEEDED", "该应用的生成额度已用完。");
       if (error.code === "JOB_ACTIVE")
         return failure(409, "JOB_ACTIVE", "该应用已有生成任务正在执行。");
     }

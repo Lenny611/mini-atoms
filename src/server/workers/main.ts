@@ -1,3 +1,4 @@
+import "../lib/local-env";
 import { setTimeout as delay } from "node:timers/promises";
 import { getDatabase } from "../lib/prisma";
 import { runNextJob } from "./generation";

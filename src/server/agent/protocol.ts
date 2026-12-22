@@ -27,6 +27,12 @@ export const taskSchema = z.strictObject({
 });
 
 export const taskPlanSchema = z.strictObject({
+  delivery: z.strictObject({
+    scope: nonBlank,
+    simplified: z.array(nonBlank),
+    deferred: z.array(nonBlank),
+    limitations: z.array(nonBlank),
+  }),
   spec: specSchema.refine((spec) => renderSpec(spec).length <= MAX_SPEC_CHARS),
   tasks: z.array(taskSchema).min(1),
 });
@@ -56,7 +62,7 @@ export type ModelOutput<K extends ModelOutputKind> = z.infer<
 
 export const MODEL_PROTOCOLS = {
   taskPlan:
-    '只返回 JSON 对象，提供精简应用说明和有序任务，不输出代码、状态或额外字段。格式示例：{"spec":{"goal":"按顺序浏览八大行星","interfaces":"src/utils/planets.ts 命名导出 planets，类型为 string[]","design":"深色背景，点击下一站切换行星"},"tasks":[{"id":"T1","goal":"定义行星数据","acceptance":["八颗行星按距太阳由近到远排列"],"dependencies":[],"files":[{"path":"src/utils/planets.ts","action":"create","description":"行星名称列表"}]},{"id":"T2","goal":"展示并切换行星","acceptance":["点击下一站后显示下一颗行星"],"dependencies":["src/utils/planets.ts"],"files":[{"path":"src/App.tsx","action":"modify","description":"行星漫游界面"}]}]}',
+    '只返回 JSON 对象，提供本轮交付说明、精简应用说明和有序任务，不输出代码、状态或额外字段。格式示例：{"delivery":{"scope":"按顺序切换八大行星","simplified":[],"deferred":[],"limitations":[]},"spec":{"goal":"按顺序浏览八大行星","interfaces":"src/utils/planets.ts 命名导出 planets，类型为 string[]","design":"深色背景，点击下一站切换行星"},"tasks":[{"id":"T1","goal":"定义行星数据","acceptance":["八颗行星按距太阳由近到远排列"],"dependencies":[],"files":[{"path":"src/utils/planets.ts","action":"create","description":"行星名称列表"}]},{"id":"T2","goal":"展示并切换行星","acceptance":["点击下一站后显示下一颗行星"],"dependencies":["src/utils/planets.ts"],"files":[{"path":"src/App.tsx","action":"modify","description":"行星漫游界面"}]}]}',
   plan: '只返回 JSON 对象，概括需求并列出相对路径、文件操作和职责。新增用 create，修改已有文件用 modify。格式示例：{"summary":"更新按钮颜色","files":[{"path":"src/styles.css","action":"modify","description":"将按钮改为蓝色"}]}',
   code: '只返回 JSON 对象。按相对路径提供每个变更文件的完整内容，保留原有功能。不要返回补丁、解释或 Markdown 代码块。格式示例：{"files":[{"path":"src/styles.css","content":"button { background: #185abc; }"}]}',
 } satisfies Record<ModelOutputKind, string>;

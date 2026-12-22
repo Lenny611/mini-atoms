@@ -54,6 +54,12 @@ test("G3 从运行项独立组装上下文，隔离会话并按需读取前序�
     });
     const path = "src/utils/planet.ts";
     const plan: ModelOutput<"taskPlan"> = {
+      delivery: {
+        scope: "行星切换",
+        simplified: [],
+        deferred: ["轨道动画"],
+        limitations: [],
+      },
       spec: {
         goal: "行星展示",
         interfaces: "按序号读取名称",
@@ -83,6 +89,7 @@ test("G3 从运行项独立组装上下文，隔离会话并按需读取前序�
       t2 = { ...scope, taskId: "T2" };
     await claimNextTask(db, job);
     const first = await taskContext(db, t1);
+    expect(first.prompt).not.toContain("轨道动画");
     expect(first.prompt).not.toContain("应用交互");
     await expect(taskContext(db, t2)).rejects.toThrow();
     await expect(

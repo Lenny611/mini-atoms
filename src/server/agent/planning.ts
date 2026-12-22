@@ -88,6 +88,7 @@ export async function planTasks(
     validate: (result) => validateTaskPlan(result, index, isModification),
   });
   await persistPlan(db, scope, plan, index);
+  return plan.delivery;
 }
 
 export async function taskDocuments(

@@ -133,6 +133,12 @@ test("B6/G4 分任务生成、单端口表单、版本升级、存储隔离和�
       db,
       scope,
       {
+        delivery: {
+          scope: "分类统计",
+          simplified: [],
+          deferred: [],
+          limitations: [],
+        },
         spec: {
           goal: "增加按类别统计",
           interfaces: "保留 rows 数据结构",

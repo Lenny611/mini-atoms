@@ -26,6 +26,12 @@ const sourceIndex = { "src/App.tsx": "default App", "src/styles.css": "" };
 const plan = parseModelOutput(
   "taskPlan",
   JSON.stringify({
+    delivery: {
+      scope: "切换行星",
+      simplified: [],
+      deferred: ["行星对比"],
+      limitations: [],
+    },
     spec: {
       goal: "切换行星",
       interfaces: "命名导出 planets",
@@ -85,6 +91,7 @@ test("G2 独立读取任务、前序文件和私有说明，未交付不能发�
     expect(await readdir(metadata)).toEqual(["SPEC.md"]);
     await claimNextTask(db, job);
     const first = await taskDocuments(db, { ...scope, taskId: "T1" });
+    expect(JSON.stringify(first)).not.toContain("行星对比");
     expect(JSON.parse(first["plan.json"]).tasks).toMatchObject([
       { id: "T1", status: "running" },
       { id: "T2", status: "pending" },

@@ -23,6 +23,7 @@ import { createTestDatabase } from "./helpers/database";
 const css = "src/styles.css";
 const app = "src/App.tsx";
 const plan: ModelOutput<"taskPlan"> = {
+  delivery: { scope: "计数器", simplified: [], deferred: [], limitations: [] },
   spec: { goal: "计数器", interfaces: "默认导出 App", design: "按钮计数" },
   tasks: [
     {

@@ -20,7 +20,7 @@
 
 ## 协议一 · 需求分析与有序任务
 
-当前 Worker 使用 [G2 规划协议](../plans/004-task-generation.md)的 spec 和 tasks。每个任务包含编号、目标、验收条件、依赖和 1–3 个写入文件，依次调用独立会话交付协议二。具体结构见[协议定义](../../src/server/agent/protocol.ts)。
+当前 Worker 使用 [G2 规划协议](../plans/004-task-generation.md)的 spec 和 tasks，以及 [C1](017-generation-complexity.md) 新增的必填 delivery。本轮说明用 scope 表示计划范围，用 simplified、deferred、limitations 三个数组分别说明简化、延后和能力限制，无内容用空数组。该说明不写入 SPEC 和任务表。每个任务包含编号、目标、验收条件、依赖和 1–3 个写入文件，依次调用独立会话交付协议二。具体结构见[协议定义](../../src/server/agent/protocol.ts)。
 
 ### 早期 B5 文件计划（保留用于单独的模型测试）
 

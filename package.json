@@ -22,6 +22,7 @@
     "worker": "npm run build:worker && node out/worker/server/workers/main.js",
     "test:worker": "npm run build:worker && playwright test --config playwright.worker.config.ts",
     "test:model": "playwright test --config playwright.model.config.ts deepseek.live.ts",
+    "test:tools": "playwright test --config playwright.model.config.ts tools.live.ts",
     "test:generation": "playwright test --config playwright.model.config.ts generation.live.ts"
   },
   "dependencies": {

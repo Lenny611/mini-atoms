@@ -12,7 +12,7 @@ export default defineConfig({
   globalSetup: "./tests/helpers/e2e-database.ts",
   testDir: "./tests",
   testIgnore: [
-    /\/b\d+-[^/]+\.spec\.ts$/,
+    /\/[bg]\d+-[^/]+\.spec\.ts$/,
     "**/worker-flow.spec.ts",
     "**/preview.spec.ts",
   ],

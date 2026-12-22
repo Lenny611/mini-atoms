@@ -1,0 +1,200 @@
+import { z } from "zod";
+import { readSources } from "./files";
+
+type Documents = Partial<Record<"SPEC.md" | "plan.json", string>>;
+const path = z.string().min(1).max(4096);
+const line = z.int().positive();
+const cursor = z
+  .string()
+  .regex(/^[1-9]\d{0,14}$/)
+  .optional();
+const directory = { path: path.optional(), cursor };
+const schemas = {
+  list_files: z.strictObject(directory),
+  read_file: z.strictObject({
+    path,
+    startLine: line.optional(),
+    endLine: line.optional(),
+    cursor,
+  }),
+  search_files: z.strictObject({
+    ...directory,
+    query: z.string().min(1).max(256).regex(/\S/),
+  }),
+};
+const descriptions = {
+  list_files: "列出项目相对目录一层的文件和目录，默认根目录。",
+  read_file: "按相对路径读取源码或文档，startLine、endLine 从 1 开始，含首尾。",
+  search_files:
+    "在相对目录下递归搜索字面关键词 query，区分大小写，默认从根目录搜索。",
+};
+
+export const readTools = Object.entries(schemas).map(([name, schema]) => {
+  const parameters = z.toJSONSchema(schema);
+  delete parameters.$schema;
+  return {
+    type: "function" as const,
+    function: {
+      name,
+      description:
+        descriptions[name as keyof typeof descriptions] +
+        "续页时沿用参数并传入 cursor=nextCursor。",
+      parameters,
+    },
+  };
+});
+
+function fail(error: string) {
+  return { ok: false as const, error };
+}
+
+function page(next?: number) {
+  return next === undefined
+    ? { ok: true as const, truncated: false }
+    : { ok: true as const, truncated: true, nextCursor: String(next) };
+}
+
+function readRange(
+  source: string,
+  args: z.infer<typeof schemas.read_file>,
+  limit: number,
+) {
+  const lines = source.split(/\r?\n/);
+  const start = args.startLine ?? 1;
+  const end = Math.min(args.endLine ?? lines.length, lines.length);
+  if (start > end) return fail("INVALID_RANGE");
+  // A character offset within the requested range also permits long single lines.
+  let skip = Number(args.cursor ?? 0);
+  let content = "";
+  let count = 0;
+  let offset = skip;
+  for (let i = start; i <= end; i++) {
+    let text = lines[i - 1] + (i < end ? "\n" : "");
+    if (skip >= text.length && skip > 0) {
+      skip -= text.length;
+      continue;
+    }
+    text = text.slice(skip);
+    skip = 0;
+    const prefix = i + ": ";
+    const room = limit - content.length - prefix.length;
+    if (!count && room < 2) return fail("RESULT_TOO_LARGE");
+    if (count === 300 || room < 2) break;
+    let chunk = text.slice(0, room);
+    if (/[\uD800-\uDBFF]$/.test(chunk)) chunk = chunk.slice(0, -1);
+    content += prefix + chunk;
+    offset += chunk.length;
+    count++;
+    if (chunk.length < text.length) break;
+    if (i === end) return { ...page(), content };
+  }
+  if (!count) return fail("INVALID_CURSOR");
+  return { ...page(offset), content };
+}
+
+function browse(
+  files: Map<string, string>,
+  args: z.infer<typeof schemas.list_files>,
+  limit: number,
+  query?: string,
+) {
+  const dir = args.path ?? ".";
+  if (
+    dir.startsWith("/") ||
+    dir.includes("\\") ||
+    dir.split("/").includes("..")
+  )
+    return fail("NOT_FOUND");
+  const prefix =
+    dir === "." || dir === "./"
+      ? ""
+      : dir.replace(/^\.\//, "").replace(/\/$/, "") + "/";
+  const paths = [...files.keys()].filter((p) => p.startsWith(prefix)).sort();
+  if (prefix && !paths.length) return fail("NOT_FOUND");
+  const offset = Number(args.cursor ?? 0);
+  if (!query) {
+    const entries = new Map<string, string>();
+    for (const p of paths) {
+      const [name, child] = p.slice(prefix.length).split("/");
+      entries.set(prefix + name, child ? "directory" : "file");
+    }
+    if (offset && offset >= entries.size) return fail("INVALID_CURSOR");
+    const items = [...entries]
+      .slice(offset, offset + limit)
+      .map(([path, type]) => ({ path, type }));
+    return {
+      ...page(entries.size > offset + limit ? offset + limit : undefined),
+      entries: items,
+    };
+  }
+  const matches = [];
+  let found = 0;
+  for (const path of paths) {
+    for (const [index, text] of files.get(path)!.split(/\r?\n/).entries()) {
+      const at = text.indexOf(query);
+      if (at < 0 || found++ < offset) continue;
+      if (matches.length === limit)
+        return { ...page(offset + matches.length), matches };
+      matches.push({
+        path,
+        line: index + 1,
+        snippet: text.slice(Math.max(0, at - 40), at + query.length + 60),
+      });
+    }
+  }
+  if (offset && !matches.length) return fail("INVALID_CURSOR");
+  return { ...page(), matches };
+}
+
+// Re-page before serialization rather than slicing JSON or dropping the cursor.
+function fitPage<T extends { ok: boolean }>(
+  limit: number,
+  maxChars: number,
+  render: (limit: number) => T,
+) {
+  while (limit > 0 && maxChars >= 64) {
+    const result = render(limit);
+    const size = JSON.stringify(result).length;
+    if (size <= maxChars) return result;
+    limit = Math.floor(limit / 2);
+  }
+  return fail("RESULT_TOO_LARGE");
+}
+
+// One immutable view per task. Only the platform binds a directory and documents.
+// Model-supplied paths never reach a filesystem API.
+export function createReadTools(candidate: string, documents: Documents = {}) {
+  async function snapshot() {
+    const files = new Map(Object.entries(await readSources(candidate)));
+    for (const name of ["SPEC.md", "plan.json"] as const) {
+      const value = documents[name];
+      if (typeof value === "string") files.set(name, value);
+    }
+    return files;
+  }
+  let current: ReturnType<typeof snapshot> | undefined;
+  return async (name: string, args: unknown, maxChars = Infinity) => {
+    if (!Object.hasOwn(schemas, name)) return fail("UNKNOWN_TOOL");
+    const parsed = schemas[name as keyof typeof schemas].safeParse(args);
+    if (!parsed.success) return fail("INVALID_ARGUMENTS");
+    try {
+      const files = await (current ??= snapshot());
+      const input = parsed.data;
+      if (name === "read_file") {
+        const file = input as z.infer<typeof schemas.read_file>;
+        const source = files.get(file.path.replace(/^\.\//, ""));
+        if (source === undefined) return fail("NOT_FOUND");
+        return fitPage(12000, maxChars, (n) => readRange(source, file, n));
+      }
+      const query =
+        "query" in input && typeof input.query === "string"
+          ? input.query
+          : undefined;
+      return fitPage(query ? 30 : 100, maxChars, (n) =>
+        browse(files, input, n, query),
+      );
+    } catch {
+      return fail("UNAVAILABLE");
+    }
+  };
+}

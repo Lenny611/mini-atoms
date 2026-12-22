@@ -79,8 +79,26 @@ function classify(error: unknown): keyof typeof messages {
   return "INVALID_REQUEST";
 }
 
+type ToolInput = {
+  messages: OpenAI.Chat.ChatCompletionMessageParam[];
+  tools?: OpenAI.Chat.ChatCompletionFunctionTool[];
+  maxTokens: number;
+};
+
+export function buildToolRequest({ messages, tools, maxTokens }: ToolInput) {
+  return {
+    model: DEEPSEEK_MODEL,
+    messages,
+    ...(tools?.length ? { tools } : {}),
+    thinking: { type: "disabled" },
+    max_tokens: maxTokens,
+    response_format: { type: "json_object" },
+    stream: false,
+  } as const;
+}
+
 export async function requestCompletion(
-  input: RequestInput & { timeoutMs: number },
+  input: (RequestInput | ToolInput) & { timeoutMs: number },
 ): Promise<OpenAI.Chat.ChatCompletion> {
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
   if (!apiKey) throw new DeepSeekConfigError();
@@ -98,9 +116,12 @@ export async function requestCompletion(
       logLevel: "off",
       fetchOptions: { redirect: "error" },
     });
-    return await client.chat.completions.create(buildRequest(input), {
-      signal,
-    });
+    return await client.chat.completions.create(
+      "messages" in input ? buildToolRequest(input) : buildRequest(input),
+      {
+        signal,
+      },
+    );
   } catch (error) {
     // SDK errors may include upstream bodies or request details.
     throw new DeepSeekRequestError(

@@ -1,6 +1,6 @@
 # mini-atoms 架构说明
 
-本文描述首版目标架构。已采纳的技术选择见[决策记录](docs/decisions/)。当前已实现首页、工作台、前端任务轮询、预览切换逻辑以及 [B1–B3 项目服务与后台领取](docs/plans/002-backend.md)。[B4 模型调用服务](docs/decisions/012-model-budget.md)已实现，真实调用待验。Worker 已接入 [B5 文件规划与生成](docs/decisions/013-candidate-files.md)，B6 已接入构建、验证、自动修复和发布，真实模型联调待验，下图表示职责和数据流，不规定进程数量或部署拓扑。
+本文描述首版目标架构。已采纳的技术选择见[决策记录](docs/decisions/)。当前已实现首页、工作台、前端任务轮询、预览切换逻辑以及 [B1–B3 项目服务与后台领取](docs/plans/002-backend.md)。[B4 模型调用服务](docs/decisions/012-model-budget.md)已实现，真实规划调用通过。Worker 已接入 [B5 文件规划与生成](docs/decisions/013-candidate-files.md)，B6 已接入构建、验证、自动修复和发布，首次真实联调在生成阶段停止。下图表示职责和数据流，不规定进程数量或部署拓扑。
 
 ## 系统边界
 
@@ -41,6 +41,10 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 目录准备遇到短暂的文件系统错误时自动重试一次，恢复期间保持活动进度。无法继续时写入可公开的停止原因，工作台停止轮询并允许再次提交。活动任务进度不能倒退或达到 100%，终态任务拒绝迟到的写入。关闭浏览器不影响 Worker。进程中断后的断点续跑尚未实现。
 
 ### 模型调用与生成策略
+
+**已采纳，待实现**　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。规划和修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，按[改造计划](docs/plans/004-task-generation.md)在 G4 接入 Worker。下文描述当前运行版本。
+
+#### 当前实现
 
 平台服务端通过 [OpenAI Node.js SDK](docs/decisions/005-model-access.md) 非流式调用 DeepSeek V4.1 Flash 的 Chat Completions 接口。正常流程先规划，再生成业务文件。按[两套 JSON 协议](docs/decisions/007-json-output.md)，第一次返回摘要及文件操作计划，第二次返回变更文件的完整内容，修复时复用第二套协议。规划、首次生成、复杂修改和自动修复开启思考，简单样式修改的代码生成关闭思考。
 

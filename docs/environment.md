@@ -32,6 +32,11 @@ npm run dev
 
 默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
 
+## G0 只读工具验收
+
+- `npm run test:backend -- g0-` 运行只读工具与单任务调用循环的离线检查，不访问模型。
+- `PLAYWRIGHT_CHANNEL=chrome npm run test:tools` 使用服务端环境变量 DEEPSEEK_API_KEY 调用真实模型并消耗额度。已安装 Playwright Chromium 时可省略通道设置。独立验证模型读取未知组件和无需工具直接生成两种情况，使用临时库与候选目录，结束后清理。无需启动 Web 或 Worker。常规测试不运行付费用例。
+
 ## B6 构建与浏览器验证
 
 Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome 可设置 `PLAYWRIGHT_CHANNEL=chrome`，否则在仓库根目录执行 `npx playwright install chromium`。不指定通道时 Worker 优先使用 Playwright Chromium，找不到时尝试本机 Chrome。保留平台和模板开发依赖。构建、浏览器验证均不为应用另开端口。

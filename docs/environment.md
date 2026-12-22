@@ -4,7 +4,7 @@
 
 ## 环境要求与实测版本
 
-项目要求 Node.js 22.0.0 或更高版本，使用 npm 管理依赖。建议与下表中的实测版本保持一致。操作系统和架构仅记录本次验证环境。
+生成应用模板使用 Vite 8，完整项目要求 Node.js 22.12.0 或更高版本，使用 npm 管理依赖。建议与下表中的实测版本保持一致。操作系统和架构仅记录本次验证环境。
 
 | 项目 | P1 实测版本 |
 | --- | --- |
@@ -22,6 +22,7 @@
 ```sh
 nvm install
 npm ci
+npm ci --prefix templates/react
 npm run db:generate
 npm run db:migrate
 npm run dev
@@ -30,6 +31,14 @@ npm run dev
 以后打开新终端时，先运行 `nvm use`，再运行 `npm run dev`。如果终端仍显示 Node.js 18，用 `node -v` 和 `npm -v` 确认当前环境。依赖锁文件变更后重新执行 `npm ci`。
 
 默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
+
+## B5 固定模板与生成
+
+平台和[应用模板](../templates/react/)各有独立的锁文件。只需在安装工程时和模板依赖变更时执行 `npm ci --prefix templates/react`。候选目录不复制 node_modules。运行 `npm run test:backend -- b5-` 独立验证模板副本、提示词、文件范围和缺密钥的停止路径。单独检查模板可用 `npm run typecheck --prefix templates/react` 与 `npm run build --prefix templates/react`。
+
+默认的 `npm run worker` 会处理队列中的真实用户需求，配置密钥后可能产生费用。只复验 B3 准备阶段时，用 `npm run worker -- --prepare-only`，该模式会领取任务并停在 10%，仅用于隔离测试库。已领取的任务不会自动再次入队。
+
+**真实生成测试需单独执行** `npm run test:generation`。使用临时库和真实模型，先创建记账应用，再以其候选源码副本测试分类统计需求。常规情况下共四次请求，可能重试。两轮用独立项目分别计量，结束时清理，未接入发布和跨版本交互验收。
 
 ## B4 模型配置
 
@@ -44,7 +53,7 @@ npm run dev
 
 - `npm run test:backend -- b4-` 仅做离线验收，不需要密钥。常规测试不包含付费调用。
 - **仅需要真实调用时执行** `npm run test:model`。该命令将记账需求发给 DeepSeek，先规划再生成，可能产生费用。使用独立临时 SQLite 库，结束后清理，不写入开发库，不保存生成源码。每次运行使用独立项目，不共享之前运行的额度。
-- 服务端使用 OpenAI Node.js SDK 7.80.0。B4 提供独立的调用服务和受理前额度检查。工作台在 B5 才会接入实际模型生成。
+- 服务端使用 OpenAI Node.js SDK 7.80.0。B5 已接入模型调用。常规后端和浏览器测试不使用真实密钥。
 
 ## B3 后台任务
 
@@ -57,7 +66,7 @@ npm run worker
 
 Worker 用项目已有的 TypeScript 编译器生成 `out/worker/`，然后启动独立的 Node.js 进程，不监听 HTTP 端口。它会处理先前排队的任务，也会等待新任务。空闲时每秒检查一次。修改 Worker 源码后重启该命令。两个终端分别按 Ctrl+C 停止服务。
 
-本阶段提交后可见“等待执行”0%，领取后为 5%，准备完成后停在“等待接入生成服务”10%。5% 阶段可能短于一次工作台轮询。后续的模型调用和构建尚未接入，已领取任务不会因重启进程自动重跑。
+正常生成从排队 0%、领取 5%、准备源码 10% 进入规划 20% 和生成 40%。候选源码完成后停在 70%，等待 B6 构建验证。快速阶段可能短于一次工作台轮询。未配置密钥会停止并说明原因。
 
 ## B1 本地存储
 

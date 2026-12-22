@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -52,9 +52,10 @@ test("B3 关页后后台领取，重开恢复轮询，任务停止后不再轮�
 
   const worker = spawn(
     process.execPath,
-    [resolve("out/worker/server/workers/main.js")],
+    [resolve("out/worker/server/workers/main.js"), "--prepare-only"],
     {
       cwd,
+      env: { ...process.env, DEEPSEEK_API_KEY: "" },
       stdio: "inherit",
     },
   );
@@ -131,6 +132,40 @@ test("B3 关页后后台领取，重开恢复轮询，任务停止后不再轮�
       reopened.getByText("无法准备应用目录，请检查本地存储后重试。"),
     ).toHaveCount(0);
     expect((await snapshot()).activeJob?.id).toBe(jobId);
+  } finally {
+    worker.kill("SIGTERM");
+    expect(await exited).toEqual([0, null]);
+  }
+});
+
+test("B5 缺少密钥时工作台仅显示停止原因，不暴露候选文件", async ({ page }) => {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("缺少隔离测试库");
+  const cwd = dirname(fileURLToPath(url));
+  await symlink(resolve("templates"), join(cwd, "templates"), "dir");
+  await page.goto("/");
+  await expect(page.getByText("暂无应用")).toBeVisible();
+  await page.getByRole("textbox").fill("做一个记账应用");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("value", "0");
+  const worker = spawn(
+    process.execPath,
+    [resolve("out/worker/server/workers/main.js")],
+    {
+      cwd,
+      env: { ...process.env, DEEPSEEK_API_KEY: "" },
+      stdio: "inherit",
+    },
+  );
+  const exited = once(worker, "exit");
+  try {
+    const reason = page.getByText("平台尚未配置生成服务，请联系管理员。");
+    await expect(reason).toBeVisible({ timeout: 10000 });
+    await page.reload();
+    await expect(reason).toBeVisible();
+    await expect(page.locator("iframe")).toHaveCount(0);
+    await expect(page.getByRole("textbox")).toBeEnabled();
+    await expect(page.getByRole("main")).not.toContainText("DEEPSEEK_API_KEY");
   } finally {
     worker.kill("SIGTERM");
     expect(await exited).toEqual([0, null]);

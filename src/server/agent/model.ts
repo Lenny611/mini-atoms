@@ -19,8 +19,17 @@ import {
 type ModelCall = {
   projectId: string;
   jobId: string;
-  stage: ModelStage;
   prompt: string;
+};
+
+type PlanCall = ModelCall & {
+  stage: "plan";
+  validate?: (plan: ModelOutput<"plan">) => void;
+};
+
+type CodeCall = ModelCall & {
+  stage: Exclude<ModelStage, "plan">;
+  validate?: (code: ModelOutput<"code">) => Promise<void>;
 };
 
 // Both transport and JSON failures share one retry budget.
@@ -35,18 +44,19 @@ export function retryDelayMs(error: unknown, retries: number, limit: number) {
 
 export function callModel(
   db: PrismaClient,
-  call: ModelCall & { stage: "plan" },
+  call: PlanCall,
 ): Promise<ModelOutput<"plan">>;
 export function callModel(
   db: PrismaClient,
-  call: ModelCall & { stage: Exclude<ModelStage, "plan"> },
+  call: CodeCall,
 ): Promise<ModelOutput<"code">>;
-export async function callModel(db: PrismaClient, call: ModelCall) {
+export async function callModel(db: PrismaClient, call: PlanCall | CodeCall) {
   const { projectId, jobId, stage, prompt } = call;
   const kind = stage === "plan" ? "plan" : "code";
   const system = MODEL_PROTOCOLS[kind];
   const limits = modelLimits();
   const task = { projectId, jobId, stage, model: DEEPSEEK_MODEL };
+  let feedback = "";
   for (let attempt = 0; ; attempt++) {
     const remaining = await checkBudget(db, task, limits.PROJECT_TOKEN_LIMIT);
     // Persist usage even for malformed or truncated answers. A storage error
@@ -55,7 +65,7 @@ export async function callModel(db: PrismaClient, call: ModelCall) {
     try {
       const response = await requestCompletion({
         stage,
-        system,
+        system: system + feedback,
         prompt,
         maxTokens: Math.min(remaining, kind === "plan" ? 4096 : 16384),
         timeoutMs: limits.MODEL_TIMEOUT_MS,
@@ -63,16 +73,27 @@ export async function callModel(db: PrismaClient, call: ModelCall) {
       received = true;
       await recordUsage(db, task, response?.usage);
       const choice = response?.choices?.[0];
-      return parseModelOutput(
-        kind,
-        choice?.message?.content ?? null,
-        choice?.finish_reason ?? "",
-      );
+      const content = choice?.message?.content ?? null;
+      const finish = choice?.finish_reason ?? "";
+      if (call.stage === "plan") {
+        const plan = parseModelOutput("plan", content, finish);
+        call.validate?.(plan);
+        return plan;
+      }
+      const code = parseModelOutput("code", content, finish);
+      await call.validate?.(code);
+      return code;
     } catch (error) {
       if (error instanceof DeepSeekConfigError) throw error;
       if (!received) await recordUsage(db, task, null);
       const wait = retryDelayMs(error, attempt, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
+      if (error instanceof ModelOutputError) {
+        feedback =
+          kind === "plan"
+            ? "\n上次输出校验未通过。请核对 JSON 结构、允许的文件路径和文件是否已存在。"
+            : "\n上次输出校验未通过。请严格按计划返回 JSON，逐个文件提供非空完整源码，不要遗漏、重复或增加文件。";
+      }
       await delay(wait);
     }
   }

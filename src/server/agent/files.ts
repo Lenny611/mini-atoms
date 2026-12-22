@@ -1,0 +1,148 @@
+import { constants } from "node:fs";
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { ModelOutputError, type ModelOutput } from "./protocol";
+
+export class FilePlanError extends ModelOutputError {}
+
+const fixed = new Set([
+  "package.json",
+  "package-lock.json",
+  "index.html",
+  "vite.config.ts",
+  "tsconfig.json",
+  "src/main.tsx",
+  "src/base.css",
+]);
+const excluded = new Set(["node_modules", "dist", "coverage", "cache"]);
+const businessDir = /^src\/(components|hooks|utils)(\/[\p{L}\p{N}_-]+)*$/u;
+const filename = /^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:tsx?|css)$/u;
+
+function writable(path: string) {
+  if (path === "src/App.tsx" || path === "src/styles.css") return true;
+  const parts = path.split("/");
+  const file = parts.pop()!;
+  return (
+    businessDir.test(parts.join("/")) &&
+    filename.test(file) &&
+    !parts.some((part) => excluded.has(part.toLowerCase()))
+  );
+}
+
+async function assertDirectory(path: string) {
+  if (!(await lstat(path)).isDirectory()) throw new Error("无效的工程目录");
+}
+
+// Inspect the whole tree before copying or updating any files. Never descend
+// into dependencies, build products or hidden directories.
+async function inventory(root: string) {
+  await assertDirectory(root);
+  const files: string[] = [];
+  async function visit(parent: string) {
+    for (const name of await readdir(join(root, parent))) {
+      const path = parent ? parent + "/" + name : name;
+      const stat = await lstat(join(root, path));
+      if (stat.isSymbolicLink()) throw new Error("源码中不能包含符号链接");
+      if (name.startsWith(".") || excluded.has(name.toLowerCase())) continue;
+      if (stat.isDirectory() && (path === "src" || businessDir.test(path))) {
+        await visit(path);
+      } else if (
+        stat.isFile() &&
+        stat.nlink === 1 &&
+        (fixed.has(path) || writable(path))
+      ) {
+        files.push(path);
+      } else {
+        throw new Error("工程包含不支持的文件或目录");
+      }
+    }
+  }
+  await visit("");
+  return files;
+}
+
+export async function prepareCandidate(
+  sourceDir: string,
+  candidateDir: string,
+) {
+  await assertDirectory(candidateDir);
+  if ((await readdir(candidateDir)).length) throw new Error("候选目录必须为空");
+  const files = await inventory(sourceDir);
+  for (const required of [...fixed, "src/App.tsx", "src/styles.css"]) {
+    if (!files.includes(required)) throw new Error("工程缺少模板必需文件");
+  }
+  for (const path of files) {
+    const target = join(candidateDir, path);
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await copyFile(join(sourceDir, path), target, constants.COPYFILE_EXCL);
+  }
+}
+
+export async function readSources(
+  candidateDir: string,
+): Promise<Record<string, string>> {
+  const sources: Record<string, string> = {};
+  for (const path of await inventory(candidateDir)) {
+    if (writable(path))
+      sources[path] = await readFile(join(candidateDir, path), "utf8");
+  }
+  return sources;
+}
+
+export function validatePlan(
+  plan: ModelOutput<"plan">,
+  sources: Record<string, string>,
+) {
+  if (!plan.files.length) throw new FilePlanError("文件计划不能为空");
+  // Avoid aliases on case-insensitive and Unicode-normalizing filesystems.
+  const key = (path: string) => path.normalize("NFC").toLowerCase();
+  const known = new Set(Object.keys(sources).map(key));
+  const seen = new Set<string>();
+  for (const { path, action } of plan.files) {
+    if (!writable(path)) throw new FilePlanError("文件路径超出业务源码范围");
+    const id = key(path);
+    if (seen.has(id)) throw new FilePlanError("计划中存在重复路径");
+    seen.add(id);
+    if (
+      action === "create"
+        ? known.has(id)
+        : action !== "modify" || !Object.hasOwn(sources, path)
+    )
+      throw new FilePlanError("仅能新增不存在的文件或修改已有文件");
+  }
+}
+
+export async function writeChanges(
+  candidateDir: string,
+  plan: ModelOutput<"plan">,
+  code: ModelOutput<"code">,
+) {
+  const sources = await readSources(candidateDir);
+  validatePlan(plan, sources);
+  const remaining = new Set(plan.files.map((file) => file.path));
+  for (const { path, content } of code.files) {
+    if (!remaining.delete(path))
+      throw new FilePlanError("代码含计划外文件或重复路径");
+    if (!content.trim()) throw new FilePlanError("文件内容不能为空");
+  }
+  if (remaining.size) throw new FilePlanError("代码缺少计划中的文件");
+
+  for (const { path, content } of code.files) {
+    const target = join(candidateDir, path);
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    const flags =
+      constants.O_WRONLY |
+      constants.O_NOFOLLOW |
+      (Object.hasOwn(sources, path)
+        ? constants.O_TRUNC
+        : constants.O_CREAT | constants.O_EXCL);
+    await writeFile(target, content, { flag: flags, mode: 0o600 });
+  }
+}

@@ -18,16 +18,18 @@ export function projectFiles(dataRoot = resolve("data")) {
     projectId: string,
     kind: "candidates" | "versions",
     id: string,
+    create = true,
   ) {
     if (![projectId, id].every((part) => /^[a-zA-Z0-9_-]+$/.test(part))) {
       throw new Error("项目、任务或版本标识无效");
     }
 
     let path = dataRoot;
-    await ensureDirectory(path);
-    for (const part of ["projects", projectId, kind, id]) {
+    for (const part of ["", "projects", projectId, kind, id]) {
       path = join(path, part);
-      await ensureDirectory(path);
+      if (create) await ensureDirectory(path);
+      else if (!(await lstat(path)).isDirectory())
+        throw new Error("版本目录无效");
     }
     return path;
   }
@@ -35,6 +37,8 @@ export function projectFiles(dataRoot = resolve("data")) {
   return {
     candidateDirectory: (projectId: string, jobId: string) =>
       directory(projectId, "candidates", jobId),
+    existingVersionDirectory: (projectId: string, versionId: string) =>
+      directory(projectId, "versions", versionId, false),
     versionDirectory: (projectId: string, versionId: string) =>
       directory(projectId, "versions", versionId),
     async createCandidateFile(

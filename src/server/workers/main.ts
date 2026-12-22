@@ -5,6 +5,9 @@ import { runNextJob } from "./generation";
 
 async function main() {
   const db = getDatabase();
+  const mode = process.argv.includes("--prepare-only")
+    ? "prepare-only"
+    : "generate";
   let stopping = false;
   const stop = () => {
     stopping = true;
@@ -15,7 +18,8 @@ async function main() {
     await db.$connect();
     console.info("后台任务服务已启动");
     while (!stopping) {
-      if (!(await runNextJob(db)) && !stopping) await delay(1000);
+      if (!(await runNextJob(db, undefined, mode)) && !stopping)
+        await delay(1000);
     }
   } finally {
     await db.$disconnect();

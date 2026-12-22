@@ -2,3 +2,5 @@ package-lock.json
 next-env.d.ts
 *.md
 out/
+templates/react/dist/
+templates/react/package-lock.json

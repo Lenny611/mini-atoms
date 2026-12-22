@@ -1,3 +1,8 @@
+import { resolve } from "node:path";
+import { generateCandidate } from "../agent/generate";
+import { ModelOutputError } from "../agent/protocol";
+import { DeepSeekConfigError, DeepSeekRequestError } from "../lib/deepseek";
+import { BudgetExceededError } from "../services/usage.service";
 import { readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
@@ -8,6 +13,7 @@ import { claimNextJob, stopJob, updateProgress } from "../services/job.service";
 export async function runNextJob(
   db: PrismaClient,
   dataRoot?: string,
+  mode: "generate" | "prepare-only" = "generate",
 ): Promise<boolean> {
   const job = await claimNextJob(db);
   if (!job) return false;
@@ -36,9 +42,10 @@ export async function runNextJob(
   }
 
   const files = projectFiles(dataRoot);
+  let candidate: string;
   for (let attempt = 0; ; attempt++) {
     try {
-      const candidate = await files.candidateDirectory(job.projectId, job.id);
+      candidate = await files.candidateDirectory(job.projectId, job.id);
       if ((await readdir(candidate)).length)
         throw new Error("候选目录已被占用");
       break;
@@ -64,7 +71,45 @@ export async function runNextJob(
     }
   }
 
-  // B3 ends here. Only the generation pipeline can advance this job further.
-  await updateProgress(db, job.id, "等待接入生成服务", 10);
+  if (mode === "prepare-only") {
+    await updateProgress(db, job.id, "等待接入生成服务", 10);
+    return true;
+  }
+  if (!(await updateProgress(db, job.id, "准备应用源码", 10))) return true;
+  try {
+    let baseline: string | undefined;
+    if (project.publishedVersion) {
+      baseline = await files.existingVersionDirectory(
+        job.projectId,
+        project.publishedVersion.id,
+      );
+      if (resolve(project.publishedVersion.sourcePath) !== resolve(baseline)) {
+        await stopJob(db, job.id, "应用版本的源码位置无效。");
+        return true;
+      }
+    }
+    await generateCandidate(db, {
+      jobId: job.id,
+      projectId: job.projectId,
+      prompt: project.messages[0].content,
+      candidate,
+      baseline,
+    });
+  } catch (error) {
+    await stopJob(db, job.id, stopReason(error));
+  }
   return true;
+}
+
+function stopReason(error: unknown) {
+  if (
+    error instanceof BudgetExceededError ||
+    error instanceof DeepSeekRequestError
+  )
+    return error.message;
+  if (error instanceof DeepSeekConfigError)
+    return "平台尚未配置生成服务，请联系管理员。";
+  if (error instanceof ModelOutputError)
+    return "生成结果未通过文件校验，请稍后重试。";
+  return "无法处理应用源码，请检查本地存储或服务配置。";
 }

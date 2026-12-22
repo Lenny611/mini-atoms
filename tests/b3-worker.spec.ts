@@ -18,11 +18,11 @@ test("B3.2 受理后断开，后台准备独立空目录并停在真实进度", 
     const guest = await resolveGuest(db, new NextResponse().cookies, true);
     const { projectId, jobId } = await acceptPrompt(db, guest, "记录支出");
     await db.$disconnect();
-    expect(await runNextJob(db, root)).toBe(true);
+    expect(await runNextJob(db, root, "prepare-only")).toBe(true);
     expect(
       await readdir(join(root, "projects", projectId, "candidates", jobId)),
     ).toEqual([]);
-    expect(await runNextJob(db, root)).toBe(false);
+    expect(await runNextJob(db, root, "prepare-only")).toBe(false);
     expect(await getProjectDetails(db, guest, projectId)).toMatchObject({
       activeJob: { id: jobId, stage: "等待接入生成服务", progress: 10 },
       lastJob: null,
@@ -42,7 +42,7 @@ test("B3.3 目录受阻仅公开停止原因，后续任务仍可领取", async 
     const { projectId, jobId } = await acceptPrompt(db, guest, "统计合计");
     const blocked = join(root, "blocked");
     await writeFile(blocked, "", { flag: "wx" });
-    expect(await runNextJob(db, blocked)).toBe(true);
+    expect(await runNextJob(db, blocked, "prepare-only")).toBe(true);
     expect(await getProjectDetails(db, guest, projectId)).toMatchObject({
       activeJob: null,
       lastJob: {
@@ -53,7 +53,7 @@ test("B3.3 目录受阻仅公开停止原因，后续任务仍可领取", async 
       publishedVersionId: null,
     });
     await acceptPrompt(db, guest, "重试", projectId);
-    expect(await runNextJob(db, root)).toBe(true);
+    expect(await runNextJob(db, root, "prepare-only")).toBe(true);
     expect(
       (await getProjectDetails(db, guest, projectId))?.activeJob?.progress,
     ).toBe(10);
@@ -68,7 +68,7 @@ test("B3.3 存储暂不可用时保留进度，恢复后同一任务自动继续
     const guest = await resolveGuest(db, new NextResponse().cookies, true);
     const { projectId, jobId } = await acceptPrompt(db, guest, "记录支出");
     const parent = join(dirname(fileURLToPath(url)), "storage");
-    const task = runNextJob(db, join(parent, "data"));
+    const task = runNextJob(db, join(parent, "data"), "prepare-only");
     const snapshot = () => getProjectDetails(db, guest, projectId);
     try {
       await expect.poll(snapshot, { intervals: [25, 50, 100] }).toMatchObject({

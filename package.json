@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "next dev --webpack",
@@ -21,7 +21,8 @@
     "build:worker": "tsc -p tsconfig.worker.json",
     "worker": "npm run build:worker && node out/worker/server/workers/main.js",
     "test:worker": "npm run build:worker && playwright test --config playwright.worker.config.ts",
-    "test:model": "playwright test --config playwright.model.config.ts"
+    "test:model": "playwright test --config playwright.model.config.ts deepseek.live.ts",
+    "test:generation": "playwright test --config playwright.model.config.ts generation.live.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

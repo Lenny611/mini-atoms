@@ -8,7 +8,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ModelOutputError, taskPlanSchema, type ModelOutput } from "./protocol";
+import {
+  checkPlanLimits,
+  ModelOutputError,
+  taskPlanSchema,
+  type ModelOutput,
+} from "./protocol";
 
 export class FilePlanError extends ModelOutputError {
   constructor(message: string) {
@@ -158,8 +163,11 @@ export function validateTaskPlan(
   sources: Record<string, string>,
   isModification: boolean,
 ): void {
-  if (!taskPlanSchema.safeParse(plan).success)
+  const parsed = taskPlanSchema.safeParse(plan);
+  if (!parsed.success) {
+    checkPlanLimits(parsed.error);
     throw new FilePlanError("任务计划不符合协议");
+  }
   const files = plan.tasks.flatMap((task) => task.files);
   validatePlan({ summary: plan.spec.goal, files }, sources);
   const targets = new Set(files.map(({ path }) => path));

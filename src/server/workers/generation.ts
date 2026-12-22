@@ -115,6 +115,8 @@ function stopReason(error: unknown) {
   if (error instanceof DeepSeekConfigError)
     return "平台尚未配置生成服务，请联系管理员。";
   if (error instanceof VerificationError) return "应用未通过验证，请重试。";
+  if (error instanceof ModelOutputError && error.code === "PLAN_LIMIT")
+    return "本次规划仍超出生成规模上限，请分几次提交需求。";
   if (error instanceof ModelOutputError && error.code === "INPUT_LIMIT")
     return "本次任务所需的上下文超过输入上限，请缩小本次需求后重试。";
   if (error instanceof ModelOutputError && error.code === "OUTPUT_TRUNCATED")

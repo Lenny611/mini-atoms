@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 export const MAX_SPEC_CHARS = 3000;
+export const MAX_PLAN_TASKS = 5;
+export const MAX_PLAN_FILES = 8;
 const nonBlank = z.string().regex(/\S/);
 const fileSchema = z.strictObject({
   path: nonBlank,
@@ -26,16 +28,35 @@ export const taskSchema = z.strictObject({
   files: z.array(fileSchema).min(1).max(3),
 });
 
-export const taskPlanSchema = z.strictObject({
-  delivery: z.strictObject({
-    scope: nonBlank,
-    simplified: z.array(nonBlank),
-    deferred: z.array(nonBlank),
-    limitations: z.array(nonBlank),
-  }),
-  spec: specSchema.refine((spec) => renderSpec(spec).length <= MAX_SPEC_CHARS),
-  tasks: z.array(taskSchema).min(1),
-});
+export const taskPlanSchema = z
+  .strictObject({
+    delivery: z.strictObject({
+      scope: nonBlank,
+      simplified: z.array(nonBlank),
+      deferred: z.array(nonBlank),
+      limitations: z.array(nonBlank),
+    }),
+    spec: specSchema.refine(
+      (spec) => renderSpec(spec).length <= MAX_SPEC_CHARS,
+    ),
+    tasks: z.array(taskSchema).min(1),
+  })
+  .superRefine(({ tasks }, ctx) => {
+    const files = new Set(
+      tasks.flatMap((task) => task.files.map((file) => file.path)),
+    );
+    const limits = [];
+    if (tasks.length > MAX_PLAN_TASKS)
+      limits.push(`任务数 ${tasks.length}，最多 ${MAX_PLAN_TASKS}`);
+    if (files.size > MAX_PLAN_FILES)
+      limits.push(`变更文件数 ${files.size}，最多 ${MAX_PLAN_FILES}`);
+    if (limits.length)
+      ctx.addIssue({
+        code: "custom",
+        message: limits.join("。"),
+        params: { planLimit: true },
+      });
+  });
 
 const schemas = {
   taskPlan: taskPlanSchema,
@@ -72,6 +93,7 @@ export type ModelOutputErrorCode =
   | "UNEXPECTED_FINISH"
   | "EMPTY_OUTPUT"
   | "INVALID_JSON"
+  | "PLAN_LIMIT"
   | "INVALID_SCHEMA"
   | "FILE_MISMATCH"
   | "INPUT_LIMIT"
@@ -87,6 +109,20 @@ export class ModelOutputError extends Error {
   }
 
   readonly name = "ModelOutputError";
+}
+
+export class PlanLimitError extends ModelOutputError {
+  constructor(message: string) {
+    super(message, "PLAN_LIMIT");
+  }
+}
+
+// Only the numeric limit diagnostic can be sent back to the planner.
+export function checkPlanLimits(error: z.ZodError) {
+  for (const issue of error.issues) {
+    if (issue.code === "custom" && issue.params?.planLimit)
+      throw new PlanLimitError(issue.message);
+  }
 }
 
 export function parseModelOutput<K extends ModelOutputKind>(
@@ -114,7 +150,9 @@ export function parseModelOutput(
     throw new ModelOutputError("模型输出不是有效 JSON", "INVALID_JSON");
   }
   const result = schemas[kind].safeParse(value);
-  if (!result.success)
+  if (!result.success) {
+    if (kind === "taskPlan") checkPlanLimits(result.error);
     throw new ModelOutputError("模型输出不符合文件协议", "INVALID_SCHEMA");
+  }
   return result.data;
 }

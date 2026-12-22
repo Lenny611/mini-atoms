@@ -1,6 +1,6 @@
 # 017 · 控制单次应用生成的复杂度
 
-**状态**　已采纳方案 D 和 B+C。[实施计划](../plans/005-generation-complexity.md)的 C1 规划协议已离线验收，C2–C5 待实施。
+**状态**　已采纳方案 D 和 B+C。[实施计划](../plans/005-generation-complexity.md)的 C1 规划协议与 C2 规划规模校验已离线验收，C3–C5 待实施。
 
 ## 背景与选择
 

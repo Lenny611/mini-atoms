@@ -6,6 +6,7 @@ import { remainingInput, runAttempt } from "./attempt";
 import {
   MODEL_PROTOCOLS,
   ModelOutputError,
+  PlanLimitError,
   parseModelOutput,
   type ModelOutput,
 } from "./protocol";
@@ -110,7 +111,9 @@ export async function callModel(
     } catch (error) {
       const wait = retryDelayMs(error, attempt, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
-      if (error instanceof ModelOutputError) {
+      if (kind === "taskPlan" && error instanceof PlanLimitError) {
+        feedback = `\n上次规划超限。${error.message}。保留核心交互，简化实现后重新提交完整计划。`;
+      } else if (error instanceof ModelOutputError) {
         feedback =
           stage === "plan"
             ? "\n上次输出校验未通过。请核对 JSON 结构、允许的文件路径和文件是否已存在。"

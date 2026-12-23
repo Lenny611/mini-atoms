@@ -5,12 +5,16 @@ import {
   mkdir,
   readFile,
   readdir,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   checkPlanLimits,
+  MAX_PLAN_FILES,
+  MAX_PLAN_TASKS,
   ModelOutputError,
   taskPlanSchema,
   type ModelOutput,
@@ -219,17 +223,61 @@ export async function writeChanges(
   }
   if (remaining.size) throw new FilePlanError("代码缺少计划中的文件");
 
-  for (const { path, content } of code.files) {
-    const target = join(candidateDir, path);
-    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    const flags =
-      constants.O_WRONLY |
-      constants.O_NOFOLLOW |
-      (Object.hasOwn(sources, path)
-        ? constants.O_TRUNC
-        : constants.O_CREAT | constants.O_EXCL);
-    await writeFile(target, content, { flag: flags, mode: 0o600 });
+  for (const { path, content } of code.files)
+    await writeSource(
+      candidateDir,
+      path,
+      content,
+      Object.hasOwn(sources, path),
+    );
+}
+
+async function writeSource(
+  root: string,
+  path: string,
+  content: string,
+  exists: boolean,
+) {
+  const target = join(root, path);
+  await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+  const flags =
+    constants.O_WRONLY |
+    constants.O_NOFOLLOW |
+    (exists ? constants.O_TRUNC : constants.O_CREAT | constants.O_EXCL);
+  await writeFile(target, content, { flag: flags, mode: 0o600 });
+}
+
+// The checkpoint is the baseline plus verified deliveries, before this task.
+// Check the entire diff before touching any file, including any partial creates.
+export async function restoreTaskSources(
+  candidate: string,
+  expected: Record<string, string>,
+  files: ModelOutput<"plan">["files"],
+) {
+  validatePlan({ summary: "恢复当前任务", files }, expected);
+  const actual = await readSources(candidate);
+  const allowed = new Set(files.map((file) => file.path));
+  const paths = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+  const changed = [...paths].filter((path) => actual[path] !== expected[path]);
+  if (changed.some((path) => !allowed.has(path)))
+    throw new FilePlanError(
+      "生成结果与总计划不一致，当前任务范围外的源码已变化",
+    );
+  for (const path of changed) {
+    if (Object.hasOwn(expected, path))
+      await writeSource(
+        candidate,
+        path,
+        expected[path],
+        Object.hasOwn(actual, path),
+      );
+    else await unlink(join(candidate, path));
   }
+  if (
+    changed.length &&
+    !isDeepStrictEqual(await readSources(candidate), expected)
+  )
+    throw new FilePlanError("候选源码恢复校验失败");
 }
 
 export function validateTaskPlan(
@@ -242,8 +290,18 @@ export function validateTaskPlan(
     checkPlanLimits(parsed.error);
     throw new FilePlanError("任务计划不符合协议");
   }
-  const files = plan.tasks.flatMap((task) => task.files);
-  validatePlan({ summary: plan.spec.goal, files }, sources);
+  validateTaskSequence(plan.tasks, sources, isModification);
+}
+
+export function validateTaskSequence(
+  tasks: ModelOutput<"taskPlan">["tasks"],
+  sources: Record<string, string>,
+  isModification: boolean,
+) {
+  const files = tasks.flatMap((task) => task.files);
+  if (tasks.length > MAX_PLAN_TASKS || files.length > MAX_PLAN_FILES)
+    throw new FilePlanError("任务计划超出范围");
+  validatePlan({ summary: "任务文件校验", files }, sources);
   const targets = new Set(files.map(({ path }) => path));
   if (!isModification && !targets.has("src/App.tsx"))
     throw new FilePlanError("首次创建必须修改 src/App.tsx");
@@ -253,7 +311,7 @@ export function validateTaskPlan(
     Object.keys(sources).filter((path) => writable(path) && !targets.has(path)),
   );
   const ids = new Set<string>();
-  for (const task of plan.tasks) {
+  for (const task of tasks) {
     if (ids.has(task.id)) throw new FilePlanError("任务编号重复");
     ids.add(task.id);
     for (const path of task.dependencies) {

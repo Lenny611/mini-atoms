@@ -1,0 +1,126 @@
+import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { PrismaClient } from "@prisma/client";
+import { projectFiles } from "../lib/project-files";
+import { listTasks } from "../services/task.service";
+import {
+  FilePlanError,
+  readSources,
+  restoreTaskSources,
+  validateTaskSequence,
+} from "./files";
+import { readJobSpec } from "./planning";
+import type { ModelOutput } from "./protocol";
+
+export type Candidate = {
+  projectId: string;
+  jobId: string;
+  candidate: string;
+  dataRoot?: string;
+};
+
+function mismatch(): never {
+  throw new FilePlanError("生成结果与总计划不一致");
+}
+
+// Only a live worker has the trusted contents of all previous deliveries.
+export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
+  const { projectId, jobId, candidate, dataRoot } = scope;
+  const storage = projectFiles(dataRoot);
+  const plan = await listTasks(db, scope);
+  if (!plan.length || plan.some((task) => task.status !== "pending"))
+    throw new FilePlanError("任务计划为空或已执行");
+  const spec = await readJobSpec(scope);
+
+  async function baseline() {
+    const job = await db.job.findUniqueOrThrow({
+      where: { id: jobId, projectId, status: "running" },
+      select: {
+        baseVersionId: true,
+        baseVersion: {
+          select: { sourcePath: true, job: { select: { status: true } } },
+        },
+        project: { select: { publishedVersionId: true } },
+        tasks: { select: { order: true }, orderBy: { order: "asc" } },
+      },
+    });
+    if (
+      job.tasks.length !== plan.length ||
+      job.tasks.some((row, i) => row.order !== i + 1)
+    )
+      mismatch();
+    if (
+      job.baseVersionId !== job.project.publishedVersionId ||
+      (job.baseVersion && job.baseVersion.job.status !== "succeeded")
+    )
+      throw new FilePlanError("生成基线已经失效");
+    if (candidate !== (await storage.candidateDirectory(projectId, jobId)))
+      mismatch();
+    if (!job.baseVersionId) return resolve("templates/react");
+    const source = await storage.existingVersionDirectory(
+      projectId,
+      job.baseVersionId,
+    );
+    if (source !== job.baseVersion?.sourcePath) mismatch();
+    return source;
+  }
+
+  const source = await baseline();
+  let expected = await readSources(source);
+  validateTaskSequence(plan, expected, source !== resolve("templates/react"));
+  if (!isDeepStrictEqual(await readSources(candidate), expected)) mismatch();
+
+  let completed = 0;
+  async function check(index: number) {
+    if (
+      index !== completed ||
+      (await baseline()) !== source ||
+      (await readJobSpec(scope)) !== spec
+    )
+      mismatch();
+    const tasks = await listTasks(db, scope);
+    if (
+      !isDeepStrictEqual(
+        tasks,
+        plan.map((task, i) => ({
+          ...task,
+          status: i < index ? "completed" : i === index ? "running" : "pending",
+        })),
+      )
+    )
+      mismatch();
+  }
+
+  async function verify(index: number, code?: ModelOutput<"code">) {
+    await check(index);
+    if (!code) {
+      if (
+        index !== plan.length ||
+        !isDeepStrictEqual(await readSources(candidate), expected)
+      )
+        mismatch();
+      return;
+    }
+    const next = { ...expected };
+    const remaining = new Set(plan[index].files.map((f) => f.path));
+    for (const { path, content } of code.files) {
+      if (!remaining.delete(path) || !content.trim()) mismatch();
+      next[path] = content;
+    }
+    if (
+      remaining.size ||
+      !isDeepStrictEqual(await readSources(candidate), next)
+    )
+      mismatch();
+    expected = next;
+    completed++;
+  }
+
+  async function restore(index: number) {
+    await check(index);
+    if (!plan[index]) mismatch();
+    await restoreTaskSources(candidate, expected, plan[index].files);
+  }
+
+  return { plan, verify, restore };
+}

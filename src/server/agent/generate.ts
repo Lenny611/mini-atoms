@@ -1,24 +1,13 @@
 import { resolve } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import type { PrismaClient } from "@prisma/client";
 import { updateProgress } from "../services/job.service";
-import { claimNextTask, finishTask, listTasks } from "../services/task.service";
-import {
-  FilePlanError,
-  prepareCandidate,
-  readSources,
-  writeChanges,
-} from "./files";
+import { claimNextTask, finishTask } from "../services/task.service";
+import { FilePlanError, prepareCandidate, writeChanges } from "./files";
 import { planTasks } from "./planning";
 import type { ModelOutput } from "./protocol";
+import { createTaskCheckpoint, type Candidate } from "./task-checkpoint";
 import { runPlannedTask } from "./tool-loop";
 
-type Candidate = {
-  projectId: string;
-  jobId: string;
-  candidate: string;
-  dataRoot?: string;
-};
 type Deliver = (
   scope: Parameters<typeof runPlannedTask>[1],
   write: (code: ModelOutput<"code">) => Promise<void>,
@@ -42,18 +31,17 @@ export async function generateTasks(
   deliver: Deliver = (scope, write) => runPlannedTask(db, scope, write),
 ) {
   const job = { projectId, jobId };
-  const plan = await listTasks(db, job);
+  const { plan, verify, restore } = await createTaskCheckpoint(db, {
+    ...job,
+    candidate,
+    dataRoot,
+  });
   const total = plan.length;
-  if (!total || plan.some((task) => task.status !== "pending"))
-    throw new FilePlanError("任务计划为空或已执行");
-
-  // Record exactly what should remain in the private candidate, including
-  // unchanged baseline files. This snapshot never enters a model request.
-  const expected = await readSources(candidate);
   for (const [index, item] of plan.entries()) {
     const task = await claimNextTask(db, job);
-    if (!task || task.id !== item.id) throw new Error("无法按计划领取子任务");
+    if (!task) throw new Error("无法按计划领取子任务");
     try {
+      if (task.id !== item.id) throw new Error("领取的任务与计划不一致");
       const progress = 40 + Math.floor((30 * index) / total);
       if (
         !(await updateProgress(
@@ -65,18 +53,23 @@ export async function generateTasks(
       )
         throw new Error("任务已停止或进度失效");
 
-      let written = false;
-      await deliver({ ...job, dataRoot, taskId: task.id }, async (code) => {
-        if (written) throw new Error("子任务重复交付");
-        await writeChanges(
-          candidate,
-          { summary: task.goal, files: task.files },
-          code,
-        );
-        for (const { path, content } of code.files) expected[path] = content;
-        written = true;
-      });
-      if (!written) throw new FilePlanError("子任务未提交代码");
+      let written: ModelOutput<"code"> | undefined;
+      try {
+        await deliver({ ...job, dataRoot, taskId: task.id }, async (code) => {
+          if (written) throw new Error("子任务重复交付");
+          await writeChanges(
+            candidate,
+            { summary: item.goal, files: item.files },
+            code,
+          );
+          written = structuredClone(code);
+        });
+        if (!written) throw new FilePlanError("子任务未提交代码");
+        await verify(index, written);
+      } catch (error) {
+        await restore(index);
+        throw error;
+      }
       if (!(await finishTask(db, job, task.id, "completed")))
         throw new Error("子任务状态已失效");
     } catch (error) {
@@ -85,14 +78,6 @@ export async function generateTasks(
     }
   }
 
-  const finished = await listTasks(db, job);
-  if (
-    !isDeepStrictEqual(
-      finished,
-      plan.map((task) => ({ ...task, status: "completed" })),
-    ) ||
-    !isDeepStrictEqual(await readSources(candidate), expected)
-  )
-    throw new FilePlanError("生成结果与总计划不一致");
+  await verify(total);
   return updateProgress(db, jobId, "代码已生成，等待构建验证", 70);
 }

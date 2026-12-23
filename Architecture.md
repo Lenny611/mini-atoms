@@ -52,7 +52,7 @@ C4 将本轮交付说明沿 Worker 调用链传至发布事务，和版本一起
 
 **改造进度**　G1 已完成调用诊断和思考开关，G2 已独立实现规划和[任务持久化](docs/decisions/016-task-persistence.md)。　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。规划和修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，已在 [G4](docs/plans/004-task-generation.md) 接入 Worker。
 
-G2 的规划入口一次生成 SPEC 与有序任务，校验后将 SPEC.md 放在 `data/projects/<projectId>/metadata/<jobId>/`，SQLite Task 表保存目标、验收条件、依赖、可写文件、顺序和执行状态。只读工具首次访问时按当前任务取得快照，虚拟 plan.json 反映当时的任务列表与状态。后续任务通过新快照读取前序成果。停止 Job 时同步停止运行中的子任务，未全部交付的计划无法发布。[串行执行器](src/server/agent/generate.ts)逐项领取任务。每项文件通过校验并全部写入候选后才标记完成。最后对照原始计划复核所有状态，核对候选源码与基线及各次交付是否一致，再进入 B6。
+G2 的规划入口一次生成 SPEC 与有序任务，校验后将 SPEC.md 放在 `data/projects/<projectId>/metadata/<jobId>/`，SQLite Task 表保存目标、验收条件、依赖、可写文件、顺序和执行状态。只读工具首次访问时按当前任务取得快照，虚拟 plan.json 反映当时的任务列表与状态。后续任务通过新快照读取前序成果。停止 Job 时同步停止运行中的子任务，未全部交付的计划无法发布。[串行执行器](src/server/agent/generate.ts)逐项领取任务。[R2](docs/plans/006-task-recovery.md) 在每项文件写入后重新读取候选业务源码，核对计划、SPEC、完成顺序和发布基线后才标记完成。当前任务部分写入时，仅在其他业务源码仍与内存预期一致时还原该任务的文件。最后对照原始计划复核所有状态，核对候选源码与基线及各次交付是否一致，再进入 B6。
 
 G3 的[规划入口](src/server/agent/planning.ts)根据模板或已发布版本的候选副本生成[路径与接口摘要](src/server/agent/source-index.ts)，追加需求时带上版 SPEC。[独立会话](src/server/agent/task-context.ts)按项目、Job、运行中的 Task 读取本轮 SPEC、任务及依赖与目标的接口摘要。用户原文保存在对话中，仅规划阶段读取。生成和修复不再附加原始请求或交付说明。[工具循环](src/server/agent/tool-loop.ts)每项新建消息列表，按项目、Job 和 Task 从用量记录汇总已执行的工具次数。第 5 轮后提示剩余次数，连续 3 轮无新信息或累计执行 15 次后仅请求代码。序列化请求达到 70% 时提醒节省空间，达到 85% 时最多清理一次无进展的旧轮次，保留完整配对和最近一轮。摘要每文件最多 1,500 字符，省略声明时会提示。推导可能得到 any，接口不明确时需读取源码。修改已有文件前提示模型读取文件正文。
 

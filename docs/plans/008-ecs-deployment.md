@@ -1,0 +1,107 @@
+# 008 · ECS 单机部署
+
+保留 Alibaba Cloud Linux 3 和现有 2 GiB Swap。用 SSH 管理主机，浏览器直接访问 `http://<公网IP>:3000`。首次试用仅允许可信来源访问，HTTP 流量未加密。遵循[单机运行边界](../../Architecture.md)，不迁移本地项目。密钥由用户单独配置，仅注入 Worker。
+
+| 阶段 | 验收条件 | 进度 |
+| --- | --- | --- |
+| D1 基础环境 | 普通用户可运行 Node.js、npm 和 Git，数据可读写，目录权限、Swap 和 SSH 重连正常 | 已通过 |
+| D2 依赖与兼容性 | 记录部署提交，安装平台与模板依赖，验证模板类型检查、构建及 Chromium 沙箱内交互 | 待执行 |
+| D3 生产构建 | 初始化空 SQLite 库并迁移，检查工程、构建 Web 和 Worker，记录内存及 Swap 使用 | 待执行 |
+| D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 待执行 |
+| D5 受限公网访问 | 核对安全组和防火墙，实测 IP 加端口访问、游客身份、API 和隔离环境下的预览 | 待执行 |
+| D6 真实验收 | 用户发起创建及修改，检查交互、版本切换、持久化、用量和资源峰值 | 待执行 |
+| D7 更新与备份 | 验证更新不打断任务、失败保留原版本，隔离恢复数据库和项目文件 | 待执行 |
+| D8 运维文档 | 记录实际环境、部署、回退、恢复及排障步骤 | 待执行 |
+
+## 部署范围与顺序
+
+在 2 核 2 GB ECS 上原生运行 Next.js 和单个串行 Worker。Web 提供页面、API 及[同端口预览](../decisions/009-single-port-preview.md)。两进程共享 SQLite 和本地项目目录。Worker 调用 DeepSeek，通过 Vite 构建应用，再用 Chromium 验证。无需为生成应用单独开放端口。
+
+依次执行 D1–D6（P0），通过真实验收后执行 D7–D8（P1）。D1–D4 分别在服务器上独立验证，D5 开始前后端联调，D6 由用户发起付费调用。每阶段记录实测结果、未通过项及未验证项。
+
+本轮不引入 Docker、Nginx、域名、HTTPS、外部数据库、对象存储或 CI/CD。暂不面向陌生用户开放，不扩展 Worker 并发或实现中断任务自动续跑。
+
+## D1 基础环境初始化
+
+- [x] 核对资源和 Swap，安装 Git、Node.js 和 npm。
+- [x] 创建专用系统用户，分配代码、数据、配置和备份目录权限。
+- [x] 重新连接 SSH，验证服务用户运行时及目录访问权限。
+
+按 [Node.js 版本文件](../../.nvmrc)和[环境说明](../environment.md)核对运行时。用服务用户在数据目录写入并读回临时文件，验证完成后清理。此阶段不启动应用、不配置密钥、不开放端口。
+
+SSH 重连后，以非登录系统用户 `mini-atoms` 在精简环境中运行 Node.js v22.23.2、npm 10.9.8、Git 2.43.7 均成功。Node.js 官方安装包通过 SHA256 校验，Node.js 和 npm 入口位于 `/usr/local/bin`。Swap 已启用 2 GiB，磁盘剩余约 31 GiB。
+
+| 目录 | 属主与权限 | 验收结果 |
+| --- | --- | --- |
+| `/opt/mini-atoms` 及其 `releases/` | `root:mini-atoms 0750` | 服务用户可访问、不可写 |
+| `/var/lib/mini-atoms` 及其 `projects/` | `mini-atoms:mini-atoms 0700` | 两处临时读写与清理均通过，前者兼作服务用户主目录 |
+| `/etc/mini-atoms` 和 `/var/backups/mini-atoms` | `root:root 0700` | 仅管理员可访问 |
+
+## D2 项目依赖与兼容性
+
+- [ ] 拉取 GitHub `main`，记录目标提交和部署目录，核对实际提交。使用独立可写构建目录，发布目录保持管理员控制。
+- [ ] 执行 `npm ci` 和 `npm ci --prefix templates/react`，保留两套开发依赖。
+- [ ] 安装与项目 Playwright 匹配的 Chromium 和 Linux 依赖，确认服务用户能找到浏览器。
+- [ ] 分别执行 `npm run typecheck --prefix templates/react` 和 `npm run build --prefix templates/react`。
+
+**验收**　两套依赖安装、模板类型检查及 Vite 构建分别通过。以服务用户启用 `chromiumSandbox: true` 启动浏览器，在本地测试页输入、点击并读回预期结果。记录实际浏览器版本及兼容性处理，不调用模型。
+
+## D3 生产配置、数据库与构建
+
+- [ ] 在 `/etc/mini-atoms/common.env` 设置下表公共变量。预留管理员控制的 `worker.env`，由用户填写 `DEEPSEEK_API_KEY`。安装和构建阶段不加载密钥。
+- [ ] 用相同的数据库地址执行 `npm run db:generate` 和 `npm run db:migrate`，确认新库归属及写权限。若目标已有业务数据，停止初始化并核对路径。
+- [ ] 依次运行 `npm run check`、`npm run build` 和 `npm run build:worker`，记录内存和 Swap 峰值。
+
+| 公共变量 | 计划值 |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | `file:/var/lib/mini-atoms/mini-atoms.db` |
+| `MINI_ATOMS_DATA_ROOT` | `/var/lib/mini-atoms` |
+| `PROJECT_TOKEN_LIMIT` | `100000` |
+
+Worker 沿用 `MODEL_TIMEOUT_MS=120000`、`MODEL_MAX_RETRIES=2`、`MODEL_MAX_REPAIRS=2`。用量按[项目额度规则](../decisions/012-model-budget.md)统计。
+
+**验收**　迁移全部应用，项目、版本、任务表为空。三条检查和构建命令均成功，未发生内存不足导致的进程终止。密钥不进入构建产物或仓库。
+
+## D4 systemd 服务管理
+
+- [ ] 在 `deploy/systemd/` 编写两个服务单元，在 `deploy/env/` 提供不含密钥的配置示例。
+- [ ] 将 `/opt/mini-atoms/current` 指向已构建版本，设为两个服务的工作目录。以 `mini-atoms` 运行，明确配置包含 `/usr/local/bin` 的 PATH。
+- [ ] Web 仅加载公共配置，运行 `npm start -- --hostname 0.0.0.0 --port 3000`。监听前确认入站规则不会放行未授权来源。
+- [ ] Worker 另加载专用配置，运行 `node out/worker/server/workers/main.js`，不监听 HTTP 端口。
+- [ ] 配置开机自启、异常重启及 journald 日志。
+
+**验收**　用 `systemctl is-enabled` 和 `systemctl is-active` 分别检查 `mini-atoms-web`、`mini-atoms-worker`。在无活动任务时验证独立启停及异常重启。SSH 断开后服务保持运行，本机请求 3000 端口成功，日志无密钥。进程重启不保证中断任务续跑。
+
+## D5 公网 IP 访问与离线联调
+
+- [ ] 核对 ECS 安全组和主机防火墙，仅允许指定可信来源访问 TCP 3000，保留 SSH 规则。云侧权限不足时记录待配置项。
+- [ ] 断开 SSH 后，从允许的外部网络直接打开 `http://<公网IP>:3000`。检查首页、空列表、游客 Cookie、刷新后的身份延续和 API 响应。
+- [ ] 按[环境说明](../environment.md)在隔离数据库和项目目录中依次运行工作台及首页测试。用相同 HTTP 访问条件复核 iframe 加载、表单交互及刷新后存储。
+
+**验收**　分别记录公网连通、普通 HTTP 下的游客身份、API 和预览交互结果。本机测试不能代替公网验收。正式库不写入测试项目，不产生模型费用。
+
+## D6 用户真实生成验收
+
+- [ ] 用户配置密钥后，在无活动任务时重启 Worker。用户提交“帮我做一个电子书架，可以添加书籍、删除书籍、记录阅读状态”。
+- [ ] 观察规划、子任务、进度、构建、浏览器验证及发布。实际添加、删除书籍并修改阅读状态，保留一条记录。
+- [ ] 核对剩余额度后追加“增加一个搜索功能，可以根据书名搜索书籍”。修改期间操作旧版并刷新，检查任务继续且未重复提交。
+- [ ] 新预览就绪后验证搜索、原有操作及保留记录。任务结束后重启服务，用同一浏览器和地址重新打开项目。
+
+**验收**　完整通过一次创建和一次修改。记录 CPU、内存及 Swap 峰值、生成与构建耗时、浏览器验证耗时、磁盘增量、Token 用量和异常退出情况。区分额度不足、模型失败和部署故障，无法测得的指标标为未验证。
+
+## D7 自动化更新与备份
+
+- [ ] 编写 `scripts/setup.sh`、`scripts/deploy.sh` 和 `scripts/backup.sh`。支持本地通过 SSH 发起更新、备份及查询部署提交。
+- [ ] 独立构建新版本，构建失败保留原服务。切换前暂停受理，等待在途任务结束，确保备份时无写入。
+- [ ] 将一致的 SQLite 数据库与项目文件备份到 `/var/backups/mini-atoms/`，记录对应代码版本。检查迁移兼容性后执行迁移、切换版本并检查服务健康。
+- [ ] 验证回退路径。迁移不兼容时需匹配数据库及项目快照，避免仅切换代码。根据磁盘实测确定版本和备份保留策略。
+
+**验收**　重复部署保留数据和密钥配置；在隔离环境模拟构建失败、验证旧版可用，恢复备份并核对项目与版本归属。服务器备份不含浏览器业务数据。
+
+## D8 运维文档
+
+- [ ] 新增 `docs/deployment.md`，记录实测环境、首次部署、环境变量、日常启停、日志、更新、回退、恢复及排障步骤。
+- [ ] 补充资源实测值和运行限制，更新 README 入口及相关环境说明。
+
+**验收**　逐项核对命令、路径、服务名和链接，执行 `git diff --check`。示例使用占位符，不记录真实 IP、凭据或用户数据。

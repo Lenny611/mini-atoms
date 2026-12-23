@@ -1,0 +1,26 @@
+[Unit]
+Description=mini-atoms Next.js web
+After=network.target
+
+[Service]
+Type=simple
+User=mini-atoms
+Group=mini-atoms
+WorkingDirectory=/opt/mini-atoms/current
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=NEXT_TELEMETRY_DISABLED=1
+# Only bind to all interfaces after restricting inbound TCP 3000 to trusted IPs.
+Environment=WEB_HOST=0.0.0.0
+EnvironmentFile=/etc/mini-atoms/common.env
+UnsetEnvironment=DEEPSEEK_API_KEY
+ExecStart=/usr/local/bin/npm start -- --hostname ${WEB_HOST} --port 3000
+# npm reports SIGTERM during a normal systemctl stop as exit code 143.
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -7,7 +7,7 @@
 | D1 基础环境 | 普通用户可运行 Node.js、npm 和 Git，数据可读写，目录权限、Swap 和 SSH 重连正常 | 已通过 |
 | D2 依赖与兼容性 | 记录部署提交，安装平台与模板依赖，验证模板类型检查、构建及 Chromium 沙箱内交互 | 已通过 |
 | D3 生产构建 | 初始化空 SQLite 库并迁移，检查工程、构建 Web 和 Worker，记录内存及 Swap 使用 | 已通过 |
-| D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 待执行 |
+| D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 本机通过，公网待 D5 | |
 | D5 受限公网访问 | 核对安全组和防火墙，实测 IP 加端口访问、游客身份、API 和隔离环境下的预览 | 待执行 |
 | D6 真实验收 | 用户发起创建及修改，检查交互、版本切换、持久化、用量和资源峰值 | 待执行 |
 | D7 更新与备份 | 验证更新不打断任务、失败保留原版本，隔离恢复数据库和项目文件 | 待执行 |
@@ -81,17 +81,24 @@ Worker 沿用 `MODEL_TIMEOUT_MS=120000`、`MODEL_MAX_RETRIES=2`、`MODEL_MAX_REP
 
 ## D4 systemd 服务管理
 
-- [ ] 在 `deploy/systemd/` 编写两个服务单元，在 `deploy/env/` 提供不含密钥的配置示例。
-- [ ] 将 `/opt/mini-atoms/current` 指向已构建版本，设为两个服务的工作目录。以 `mini-atoms` 运行，明确配置包含 `/usr/local/bin` 的 PATH。
-- [ ] Web 仅加载公共配置，运行 `npm start -- --hostname 0.0.0.0 --port 3000`。监听前确认入站规则不会放行未授权来源。
-- [ ] Worker 另加载专用配置，运行 `node out/worker/server/workers/main.js`，不监听 HTTP 端口。
-- [ ] 配置开机自启、异常重启及 journald 日志。
+- [x] 在 `deploy/systemd/` 编写两个服务单元，在 `deploy/env/` 提供不含密钥的配置示例。
+- [x] 将 `/opt/mini-atoms/current` 指向已构建版本，设为两个服务的工作目录。以 `mini-atoms` 运行，明确配置包含 `/usr/local/bin` 的 PATH。
+- [x] Web 仅加载公共配置，默认命令为 `npm start -- --hostname 0.0.0.0 --port 3000`。监听前确认入站规则不会放行未授权来源。
+- [x] Worker 另加载专用配置，运行 `node out/worker/server/workers/main.js`，不监听 HTTP 端口。
+- [x] 配置开机自启、异常重启及 journald 日志。
 
 **验收**　用 `systemctl is-enabled` 和 `systemctl is-active` 分别检查 `mini-atoms-web`、`mini-atoms-worker`。在无活动任务时验证独立启停及异常重启。SSH 断开后服务保持运行，本机请求 3000 端口成功，日志无密钥。进程重启不保证中断任务续跑。
+
+**实测记录**　[Web](../../deploy/systemd/mini-atoms-web.service) 和 [Worker](../../deploy/systemd/mini-atoms-worker.service) 已安装，服务器单元文件与仓库文件的 SHA256 一致，`systemd-analyze verify` 通过。使用原有服务器配置，仓库仅提供[公共示例](../../deploy/env/common.env.example)和 [Worker 示例](../../deploy/env/worker.env.example)。`current` 指向 `/opt/mini-atoms/releases/74c6633`，发布目录为 `root:mini-atoms 0750`。
+
+两服务以 `mini-atoms` 运行，均为 enabled、active。未重启主机。Web 正常停止时 npm 返回 143，加入 `SuccessExitStatus=143` 后独立启停通过。模拟异常退出时两服务各自动重启一次，另一服务 PID 不变。SSH 重连后本机首页 HTTP 200，Worker 无 TCP 监听。任务表始终为空，journald 未发现密钥标记，未调用模型。
+
+**监听范围**　firewalld 未运行，云安全组入站来源尚未核实。ECS 通过 `/etc/systemd/system/mini-atoms-web.service.d/10-local-only.conf` 临时设置 `WEB_HOST=127.0.0.1`，当前仅本机可访问。
 
 ## D5 公网 IP 访问与离线联调
 
 - [ ] 核对 ECS 安全组和主机防火墙，仅允许指定可信来源访问 TCP 3000，保留 SSH 规则。云侧权限不足时记录待配置项。
+- [ ] 确认入站限制后，移除 D4 的 10-local-only.conf 覆盖，执行 `systemctl daemon-reload`，检查活动任务并重启 Web，核实监听地址为 `0.0.0.0:3000`。
 - [ ] 断开 SSH 后，从允许的外部网络直接打开 `http://<公网IP>:3000`。检查首页、空列表、游客 Cookie、刷新后的身份延续和 API 响应。
 - [ ] 按[环境说明](../environment.md)在隔离数据库和项目目录中依次运行工作台及首页测试。用相同 HTTP 访问条件复核 iframe 加载、表单交互及刷新后存储。
 

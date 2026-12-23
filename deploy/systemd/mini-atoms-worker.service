@@ -1,0 +1,23 @@
+[Unit]
+Description=mini-atoms generation worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=mini-atoms
+Group=mini-atoms
+WorkingDirectory=/opt/mini-atoms/current
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/mini-atoms/common.env
+EnvironmentFile=/etc/mini-atoms/worker.env
+ExecStart=/usr/local/bin/node out/worker/server/workers/main.js
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

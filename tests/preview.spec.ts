@@ -61,7 +61,7 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
   try {
     await page.goto("/");
     await page.getByRole("textbox").fill("做一个记账应用");
-    await page.getByRole("button", { name: "发送" }).click();
+    await page.getByRole("button", { name: "开始创建" }).click();
     await expect(page.getByRole("progressbar")).toHaveAttribute("value", "0");
     await page.close();
     const task = await prepare(ledger);
@@ -334,7 +334,7 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     await checkDelivery(reopened);
     await reopened.goto("/");
     await reopened.getByRole("textbox").fill("另一个记账本");
-    await reopened.getByRole("button", { name: "发送" }).click();
+    await reopened.getByRole("button", { name: "开始创建" }).click();
     await expect(reopened.getByRole("progressbar")).toHaveAttribute(
       "value",
       "0",
@@ -412,7 +412,7 @@ test("V3 规划纠正期间和 R3 恢复耗尽或额度用完后，工作台保�
   try {
     await page.goto("/");
     await textbox.fill("做一个记账应用");
-    await page.getByRole("button", { name: "发送" }).click();
+    await page.getByRole("button", { name: "开始创建" }).click();
     await expect(bar).toHaveAttribute("value", "0");
     const job = await claimNextJob(db);
     if (!job) throw new Error("缺少待执行任务");

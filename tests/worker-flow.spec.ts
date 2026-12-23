@@ -43,7 +43,7 @@ test("B3 关页后后台领取，重开恢复轮询，任务停止后不再轮�
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/projects"),
   );
   await page.getByRole("textbox").fill("新增支出并统计合计");
-  await page.getByRole("button", { name: "发送" }).click();
+  await page.getByRole("button", { name: "开始创建" }).click();
   const { projectId, jobId } = projectAccepted.parse(
     (await (await submission).json()).data,
   );
@@ -146,7 +146,7 @@ test("B5 缺少密钥时工作台仅显示停止原因，不暴露候选文件",
   await page.goto("/");
   await expect(page.getByText("暂无应用")).toBeVisible();
   await page.getByRole("textbox").fill("做一个记账应用");
-  await page.getByRole("button", { name: "发送" }).click();
+  await page.getByRole("button", { name: "开始创建" }).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("value", "0");
   const worker = spawn(
     process.execPath,

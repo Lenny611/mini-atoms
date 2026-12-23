@@ -19,7 +19,10 @@ for (const [width, height] of [
     await page.goto("/");
     await expect(page.getByText("游客")).toBeVisible();
     await expect(page.getByText("暂无应用")).toBeVisible();
-    const form = page.getByRole("main").locator("form");
+    const form = page
+      .getByRole("main")
+      .locator("form")
+      .filter({ has: page.getByRole("textbox") });
     const box = await form.boundingBox();
     const main = await page.getByRole("main").boundingBox();
     const sidebar = await page.getByRole("complementary").boundingBox();
@@ -27,9 +30,22 @@ for (const [width, height] of [
     expect(
       Math.abs(box.x + box.width / 2 - (width + sidebar.width) / 2),
     ).toBeLessThan(2);
-    expect(
-      Math.abs(box.y + box.height / 2 - (main.y + main.height / 2)),
-    ).toBeLessThan(2);
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("把想法变成应用");
+    const heading = await title.boundingBox();
+    const first = await page
+      .getByRole("button", { name: /待办清单/ })
+      .boundingBox();
+    const last = await page
+      .getByRole("button", { name: /学习计划/ })
+      .boundingBox();
+    if (!heading || !first || !last) throw new Error("首页标题或示例不可见");
+    expect(heading.y).toBeGreaterThanOrEqual(main.y);
+    expect(heading.y + heading.height).toBeLessThan(box.y);
+    expect(first.y).toBeGreaterThan(box.y + box.height);
+    expect(first.y).toBe(last.y);
+    expect(first.x + first.width).toBeLessThan(last.x);
+    expect(last.y + last.height).toBeLessThanOrEqual(height);
     await checkViewport();
 
     await page.goto("/workspace/unknown");

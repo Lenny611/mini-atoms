@@ -5,7 +5,7 @@
 | 阶段 | 验收条件 | 进度 |
 | --- | --- | --- |
 | D1 基础环境 | 普通用户可运行 Node.js、npm 和 Git，数据可读写，目录权限、Swap 和 SSH 重连正常 | 已通过 |
-| D2 依赖与兼容性 | 记录部署提交，安装平台与模板依赖，验证模板类型检查、构建及 Chromium 沙箱内交互 | 待执行 |
+| D2 依赖与兼容性 | 记录部署提交，安装平台与模板依赖，验证模板类型检查、构建及 Chromium 沙箱内交互 | 已通过 |
 | D3 生产构建 | 初始化空 SQLite 库并迁移，检查工程、构建 Web 和 Worker，记录内存及 Swap 使用 | 待执行 |
 | D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 待执行 |
 | D5 受限公网访问 | 核对安全组和防火墙，实测 IP 加端口访问、游客身份、API 和隔离环境下的预览 | 待执行 |
@@ -39,12 +39,18 @@ SSH 重连后，以非登录系统用户 `mini-atoms` 在精简环境中运行 N
 
 ## D2 项目依赖与兼容性
 
-- [ ] 拉取 GitHub `main`，记录目标提交和部署目录，核对实际提交。使用独立可写构建目录，发布目录保持管理员控制。
-- [ ] 执行 `npm ci` 和 `npm ci --prefix templates/react`，保留两套开发依赖。
-- [ ] 安装与项目 Playwright 匹配的 Chromium 和 Linux 依赖，确认服务用户能找到浏览器。
-- [ ] 分别执行 `npm run typecheck --prefix templates/react` 和 `npm run build --prefix templates/react`。
+- [x] 获取 GitHub `main`，记录目标提交和部署目录，核对实际提交。使用独立可写构建目录，发布目录保持管理员控制。
+- [x] 执行 `npm ci` 和 `npm ci --prefix templates/react`，保留两套开发依赖。
+- [x] 安装与项目 Playwright 匹配的 Chromium 和 Linux 依赖，确认服务用户能找到浏览器。
+- [x] 分别执行 `npm run typecheck --prefix templates/react` 和 `npm run build --prefix templates/react`。
 
 **验收**　两套依赖安装、模板类型检查及 Vite 构建分别通过。以服务用户启用 `chromiumSandbox: true` 启动浏览器，在本地测试页输入、点击并读回预期结果。记录实际浏览器版本及兼容性处理，不调用模型。
+
+**实测记录**　GitHub `main` 为 `74c663316f836f7628cbc130de57909458c62056`。ECS 直连 GitHub 拉取超时，改用本地 `git archive` 从该提交导出源码，经 SSH 传到 `/var/lib/mini-atoms/build-74c6633`。该临时构建目录不含 Git 历史，平台与模板锁文件的 SHA256 均与目标提交一致。后续备份应排除构建目录。
+
+两套 `npm ci` 均成功，平台安装 421 个包，模板安装 79 个包。模板 `tsc --noEmit` 通过，Vite 8.4.5 构建成功（339 ms）。
+
+通过 `dnf` 安装共享库与基础字体。Playwright 1.66.1 安装 Chromium 和 Headless Shell 161.0.8219.4（revision 1260）及 FFmpeg。默认浏览器路径可执行，无缺失动态库。以 `mini-atoms` 用户运行，浏览器环境仅含 PATH、HOME，开启沙箱后在本地拦截页面输入并点击，读回 `mini-atoms D2`，断言通过。未调用模型，尚未验证平台预览。
 
 ## D3 生产配置、数据库与构建
 

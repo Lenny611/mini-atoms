@@ -25,12 +25,15 @@ npm ci
 npm ci --prefix templates/react
 npm run db:generate
 npm run db:migrate
-npm run dev
+./mini-atoms.sh start
 ```
 
-以后打开新终端时，先运行 `nvm use`，再运行 `npm run dev`。如果终端仍显示 Node.js 18，用 `node -v` 和 `npm -v` 确认当前环境。依赖锁文件变更后重新执行 `npm ci`。
+[开发脚本](../mini-atoms.sh)在 macOS 下使用 Bash、ps、lsof 和 curl。优先使用 nvm 已安装的 .nvmrc 版本，否则检查 PATH 中的 Node.js。脚本从当前终端继承环境变量。配置密钥后请新开终端或先执行 `source ~/.zshrc`。启动时会编译 Worker，处理已有排队任务，可能产生真实费用。
 
-默认访问 [localhost:3000](http://localhost:3000)，端口变化时以终端输出为准。项目 API 需要完成 SQLite 迁移。只运行 Web 服务时，首次提交的任务排队等待。B3 无需模型密钥。
+- `./mini-atoms.sh start` 在后台启动两项服务，固定访问 [127.0.0.1:3000](http://127.0.0.1:3000)。端口被占用时退出。浏览器按主机区分游客和本地数据，请保持使用相同地址。
+- `./mini-atoms.sh status` 查看脚本记录的进程。日志保存在 `out/dev/web.log` 和 `out/dev/worker.log`，每次启动时覆盖。
+- `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
+- 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
 ## G2 子任务持久化
 
@@ -85,7 +88,7 @@ Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome �
 
 ## B3 后台任务
 
-保持 Web 服务运行，在第二个终端进入同一仓库根目录执行以下命令。两个进程应指向同一个 SQLite 库。
+仅在手动分开启动时，保持 Web 服务运行，在第二个终端进入同一仓库根目录执行以下命令。两个进程应指向同一个 SQLite 库。
 
 ```sh
 nvm use

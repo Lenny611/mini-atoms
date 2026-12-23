@@ -14,7 +14,15 @@ mini-atoms 是一个用自然语言创建和修改 Web 应用的平台。用户�
 
 ## 本地开发
 
-安装平台与模板依赖、准备 Chrome 或 Playwright Chromium 并完成数据库迁移后，在两个终端分别运行 `npm run dev` 和 `npm run worker`。仅 Web 服务监听端口。请参阅[本地开发环境](docs/environment.md)，了解版本要求、安装启动步骤、检查命令和兼容性说明。
+先按[本地开发环境](docs/environment.md)安装依赖、准备浏览器并迁移数据库。在已设置 `DEEPSEEK_API_KEY` 的终端中，用[开发脚本](./mini-atoms.sh)管理 Next.js（页面与 API）和后台 Worker。
+
+```bash
+./mini-atoms.sh start   # 后台启动
+./mini-atoms.sh status  # 查看运行状态
+./mini-atoms.sh stop    # 停止两项服务
+```
+
+启动后访问 [http://127.0.0.1:3000](http://127.0.0.1:3000)。日志位于 `out/dev/web.log` 和 `out/dev/worker.log`。停止时会等待 Worker 完成当前任务。
 
 ## 首版要跑通的体验
 

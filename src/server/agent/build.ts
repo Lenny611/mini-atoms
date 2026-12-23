@@ -109,7 +109,10 @@ async function compile(
   try {
     await promisify(execFile)(
       join(root, "node_modules/.bin", checking ? "tsc" : "vite"),
-      checking ? ["--noEmit", "--pretty", "false"] : ["build"],
+      // The release's shared node_modules is read-only. Avoid Vite's .vite-temp.
+      checking
+        ? ["--noEmit", "--pretty", "false"]
+        : ["build", "--configLoader", "runner"],
       {
         cwd,
         timeout: 30000,

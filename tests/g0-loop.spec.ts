@@ -35,7 +35,7 @@ test("G0.2 每次请求包含完整输入，用尽调用次数后关闭工具", 
   ]);
   expect(request(14, "").tools).toBeDefined();
   expect(request(15, "")).not.toHaveProperty("tools");
-  const room = 32000 - JSON.stringify(first).length;
+  const room = 200_000 - JSON.stringify(first).length;
   expect(() => request(0, "x".repeat(room))).not.toThrow();
   expect(() => request(0, "x".repeat(room + 1))).toThrow("输入限制");
 });
@@ -135,7 +135,7 @@ test("G0.2 同轮多次读取共享剩余请求空间，结果按需分页", asy
     expect(() => toolRoundInput([...history, ...messages], 1)).not.toThrow();
     await expect(
       executeReadRound(tools, calls, null, [
-        { role: "user", content: "x".repeat(32000) },
+        { role: "user", content: "x".repeat(200_000) },
       ]),
     ).rejects.toThrow("输入限制");
   } finally {

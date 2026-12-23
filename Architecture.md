@@ -62,7 +62,7 @@ Worker 通过 OpenAI Node.js SDK 非流式调用 DeepSeek。规划和代码生�
 | 范围 | 当前规则 |
 | --- | --- |
 | [项目额度](src/server/services/usage.service.ts) | 每应用默认累计 100,000 Token。受理及每次请求前检查已知用量。缺失用量记为未知，额度不能保证实际账单严格封顶。 |
-| [单次请求](src/server/agent/attempt.ts) | 序列化输入最多 32,000 个 JavaScript 字符。规划输出最多 4,096 Token，生成和修复最多 16,384 Token，均受剩余额度限制。 |
+| [单次请求](src/server/agent/attempt.ts) | 序列化输入最多 200,000 个 JavaScript 字符。规划输出最多 4,096 Token，生成和修复最多 16,384 Token，均受剩余额度限制。 |
 | [规划纠正](src/server/agent/plan-feedback.ts) | 首个校验错误转为固定提示，替换上次反馈，重新提交完整计划。首次截断允许精简一次，再次截断停止。网络与输出重试共享默认两次重试机会。 |
 | [子任务恢复](src/server/agent/tool-loop.ts) | 每项最多执行 15 次工具调用。空正文或连续 3 轮读取无新信息时，检查点通过且预算允许才重建当前会话，最多一次。已完成项、工具计数和用量保留。 |
 

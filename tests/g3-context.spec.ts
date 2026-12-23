@@ -144,7 +144,7 @@ test("G3 从运行项独立组装上下文，隔离会话并按需读取前序�
     // The live entry point rejects an oversized persisted task before a model call.
     await db.task.updateMany({
       where: { jobId: job.jobId, taskId: "T2" },
-      data: { acceptance: ["a".repeat(32000)] },
+      data: { acceptance: ["a".repeat(200_000)] },
     });
     await expect(runPlannedTask(db, t2)).rejects.toMatchObject({
       code: "INPUT_LIMIT",

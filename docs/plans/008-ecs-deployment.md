@@ -7,8 +7,8 @@
 | D1 基础环境 | 普通用户可运行 Node.js、npm 和 Git，数据可读写，目录权限、Swap 和 SSH 重连正常 | 已通过 |
 | D2 依赖与兼容性 | 记录部署提交，安装平台与模板依赖，验证模板类型检查、构建及 Chromium 沙箱内交互 | 已通过 |
 | D3 生产构建 | 初始化空 SQLite 库并迁移，检查工程、构建 Web 和 Worker，记录内存及 Swap 使用 | 已通过 |
-| D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 本机通过，公网待 D5 | |
-| D5 受限公网访问 | 核对安全组和防火墙，实测 IP 加端口访问、游客身份、API 和隔离环境下的预览 | 待执行 |
+| D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 已通过 | |
+| D5 受限公网访问 | 核对安全组和防火墙，实测 IP 加端口访问、游客身份、API 和隔离环境下的预览 | 已通过 |
 | D6 真实验收 | 用户发起创建及修改，检查交互、版本切换、持久化、用量和资源峰值 | 待执行 |
 | D7 更新与备份 | 验证更新不打断任务、失败保留原版本，隔离恢复数据库和项目文件 | 待执行 |
 | D8 运维文档 | 记录实际环境、部署、回退、恢复及排障步骤 | 待执行 |
@@ -93,16 +93,24 @@ Worker 沿用 `MODEL_TIMEOUT_MS=120000`、`MODEL_MAX_RETRIES=2`、`MODEL_MAX_REP
 
 两服务以 `mini-atoms` 运行，均为 enabled、active。未重启主机。Web 正常停止时 npm 返回 143，加入 `SuccessExitStatus=143` 后独立启停通过。模拟异常退出时两服务各自动重启一次，另一服务 PID 不变。SSH 重连后本机首页 HTTP 200，Worker 无 TCP 监听。任务表始终为空，journald 未发现密钥标记，未调用模型。
 
-**监听范围**　firewalld 未运行，云安全组入站来源尚未核实。ECS 通过 `/etc/systemd/system/mini-atoms-web.service.d/10-local-only.conf` 临时设置 `WEB_HOST=127.0.0.1`，当前仅本机可访问。
+**D4 当时的监听范围**　firewalld 未运行，云安全组入站来源尚未核实。ECS 通过 `/etc/systemd/system/mini-atoms-web.service.d/10-local-only.conf` 临时设置 `WEB_HOST=127.0.0.1`，当时仅本机可访问。D5 已解除临时覆盖。
 
 ## D5 公网 IP 访问与离线联调
 
-- [ ] 核对 ECS 安全组和主机防火墙，仅允许指定可信来源访问 TCP 3000，保留 SSH 规则。云侧权限不足时记录待配置项。
-- [ ] 确认入站限制后，移除 D4 的 10-local-only.conf 覆盖，执行 `systemctl daemon-reload`，检查活动任务并重启 Web，核实监听地址为 `0.0.0.0:3000`。
-- [ ] 断开 SSH 后，从允许的外部网络直接打开 `http://<公网IP>:3000`。检查首页、空列表、游客 Cookie、刷新后的身份延续和 API 响应。
-- [ ] 按[环境说明](../environment.md)在隔离数据库和项目目录中依次运行工作台及首页测试。用相同 HTTP 访问条件复核 iframe 加载、表单交互及刷新后存储。
+- [x] 核对 ECS 安全组和主机防火墙，仅允许指定可信来源访问 TCP 3000，保留 SSH 规则。云侧权限不足时记录待配置项。
+- [x] 确认入站限制后，移除 D4 的 10-local-only.conf 覆盖，执行 `systemctl daemon-reload`，检查活动任务并重启 Web，核实监听地址为 `0.0.0.0:3000`。
+- [x] 断开 SSH 后，从允许的外部网络直接打开 `http://<公网IP>:3000`。检查首页、空列表、游客 Cookie、刷新后的身份延续和 API 响应。
+- [x] 按[环境说明](../environment.md)在隔离数据库和项目目录中依次运行工作台及首页测试。用相同 HTTP 访问条件复核 iframe 加载、表单交互及刷新后存储。
 
 **验收**　分别记录公网连通、普通 HTTP 下的游客身份、API 和预览交互结果。本机测试不能代替公网验收。正式库不写入测试项目，不产生模型费用。
+
+**公网实测**　用户确认安全组 TCP 3000 入站仅允许自己的公网 IP，未通过云控制台复核。主机 firewalld 未运行。任务数为 0 时将 D4 临时覆盖改名为 `10-local-only.conf.disabled`，重新加载 systemd 并仅重启 Web。监听地址为 `0.0.0.0:3000`，本机首页 HTTP 200，Web 和 Worker 均为 active。
+
+从本地 Chrome 直连 ECS 公网 IPv4 的 3000 端口，不经过 SSH 转发。首次访问及刷新时首页和 `GET /api/projects` 均返回 200，游客和空列表正确显示，HttpOnly 游客 Cookie 保持一致，页面脚本错误数为 0。正式环境仅访问首页和列表，未提交生成请求。
+
+**隔离联调**　ECS 使用生产构建、临时数据库与项目目录，测试服务仅监听 `127.0.0.1:32147`。依次运行 `npm run test:worker`（4/4 通过）和 `npm run test:e2e`（12/12 通过）。额外使用普通 HTTP 域名 `d5.test` 复测 `tests/preview.spec.ts`，首次 Node 测试进程无法解析域名，限定测试进程和 Chromium 将该域名解析到回环地址后通过（1/1）。覆盖同端口 iframe 表单、刷新与跨版本存储、项目隔离和挂载失败恢复。未改系统 DNS，未调用模型。公网真实生成及修改留待 D6。
+
+**D6 试跑与 Worker 热修**　首次真实提交在 T2 因单次请求超过 32,000 字符停止，另一个任务在文件校验阶段失败。为只更新 Worker，改动三处：将 `MAX_INPUT_CHARS` 提高到 200,000 并同步记录压缩和提示阈值（[决策 015](../decisions/015-read-tools.md)、[023](../decisions/023-planning-feedback.md)），Vite 构建改用 `--configLoader runner`，避免只读共享 `node_modules` 下的 `.vite-temp` 写入。ECS 上以 `74c6633` 源码加上述改动的独立发布目录 `74c6633-runner200k` 重新编译 Worker，校验发布目录与本地 `out/worker` 一致后，将 `current` 原子切换到该目录并仅重启 `mini-atoms-worker`。切换前后无排队或运行中任务，Web PID 不变且本机首页和 `GET /api/projects` 均返回 200，Worker 日志显示已启动，数据库行数、项目目录与两个密钥配置文件均未变化，未调用模型。旧发布目录保留用于回退；前端未重新部署。本地离线验证受当前 macOS 环境 Chromium 沙箱崩溃影响，关闭沙箱后相关测试单独通过。
 
 ## D6 用户真实生成验收
 

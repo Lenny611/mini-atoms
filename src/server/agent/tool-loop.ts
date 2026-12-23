@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import type OpenAI from "openai";
 import { buildToolRequest } from "../lib/deepseek";
 import { taskContext } from "./task-context";
-import { remainingInput, runAttempt } from "./attempt";
+import { MAX_INPUT_CHARS, remainingInput, runAttempt } from "./attempt";
 import { modelLimits } from "../lib/model-config";
 import { projectFiles } from "../lib/project-files";
 import {
@@ -116,7 +116,11 @@ export class ToolConversation {
         this.stalled,
       );
     let measured = build();
-    if (!this.compacted && measured.remaining <= 4800 && this.turns.length) {
+    if (
+      !this.compacted &&
+      measured.remaining <= MAX_INPUT_CHARS * 0.15 &&
+      this.turns.length
+    ) {
       this.compacted = true;
       // Keep all novel evidence and the most recent response, including denials.
       this.turns = this.turns.filter(
@@ -124,7 +128,7 @@ export class ToolConversation {
       );
       measured = build();
     }
-    return measured.input.tools && measured.remaining <= 9600
+    return measured.input.tools && measured.remaining <= MAX_INPUT_CHARS * 0.3
       ? build("上下文空间有限，优先读取必要信息，避免重复查询。").input
       : measured.input;
   }

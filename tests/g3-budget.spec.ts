@@ -96,7 +96,7 @@ test("G3 规划及修复包含 JSON 转义开销，超过预算不请求、不�
       job.jobId,
     );
     await prepareCandidate(resolve("templates/react"), candidate);
-    const large = '"'.repeat(17000);
+    const large = '"'.repeat(101_000);
     await expect(
       planTasks(db, { ...job, dataRoot }, large),
     ).rejects.toMatchObject({ code: "INPUT_LIMIT" });

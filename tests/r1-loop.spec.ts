@@ -103,10 +103,10 @@ test("R1 70% 提醒，85% 移除无进展的旧轮次并保留最新配对和任
         },
       ],
     );
-  add("keep", 21000, true);
-  add("repeat", 3000, false);
+  add("keep", 130_000, true);
+  add("repeat", 20_000, false);
   expect(session.request().messages[0].content).toContain("优先读取必要信息");
-  add("recent", 4000, true);
+  add("recent", 25_000, true);
   const request = session.request();
   expect(request.messages[1].content).toBe("任务依据");
   expect(request.messages.slice(2)).toMatchObject(
@@ -117,7 +117,7 @@ test("R1 70% 提醒，85% 移除无进展的旧轮次并保留最新配对和任
   );
   expect(session.used).toBe(3);
   expect(session.request()).toEqual(request);
-  expect(() => new ToolConversation("x".repeat(32000), 0).request()).toThrow(
+  expect(() => new ToolConversation("x".repeat(200_000), 0).request()).toThrow(
     "输入限制",
   );
 });

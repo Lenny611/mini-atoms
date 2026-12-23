@@ -218,7 +218,7 @@ test("V3 纠正提示计入请求长度，超限不发第二次请求", async ()
         ...job,
         stage: "plan",
         protocol: "taskPlan",
-        prompt: "a".repeat(32000 - overhead),
+        prompt: "a".repeat(200_000 - overhead),
         validate: (result) =>
           validateTaskPlan(result, { "src/App.tsx": "App" }, false),
       }),

@@ -6,9 +6,9 @@ import {
   isRetryable,
 } from "../src/server/lib/deepseek";
 
-test("G1 使用非流式 JSON 协议，仅规划和修复开启思考", () => {
+test("G1 使用非流式 JSON 协议，首次规划关闭思考，修复开启思考", () => {
   for (const [stage, type] of [
-    ["plan", "enabled"],
+    ["plan", "disabled"],
     ["generate", "disabled"],
     ["modify", "disabled"],
     ["style", "disabled"],

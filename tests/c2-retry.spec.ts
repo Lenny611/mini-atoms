@@ -142,6 +142,9 @@ for (const scenario of ["纠正计划", "持续超限", "额度用尽"] as const
           ).toBe(oldApp);
         }
       }
+      expect(requests.map((body) => JSON.parse(body).thinking.type)).toEqual(
+        requests.map((_, i) => (i === 0 ? "disabled" : "enabled")),
+      );
       const logs = await db.usageLog.findMany({ orderBy: { attempt: "asc" } });
       expect(logs).toHaveLength(requests.length);
       for (const [i, row] of logs.entries()) {

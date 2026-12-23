@@ -77,3 +77,66 @@ test("B4.3 请求和解析共用重试上限，授权和余额问题不重试", 
   expect(retryDelayMs(new DeepSeekRequestError("AUTH"), 0, 2)).toBeNull();
   expect(retryDelayMs(new BudgetExceededError(), 0, 2)).toBeNull();
 });
+
+test("规划网络重试不切换思考，结果不合格才开启，思考后再截断停止", async () => {
+  const { db, dispose } = await createTestDatabase();
+  const originalFetch = globalThis.fetch;
+  const env = process.env;
+  const modes: string[] = [];
+  try {
+    process.env = {
+      ...env,
+      DEEPSEEK_API_KEY: "offline",
+      PROJECT_TOKEN_LIMIT: "100000",
+      MODEL_MAX_RETRIES: "3",
+    };
+    globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      modes.push(body.thinking.type);
+      if (modes.length === 1)
+        return Response.json(
+          { error: { message: "temporary" } },
+          { status: 503 },
+        );
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "length",
+            message: { role: "assistant", content: "{" },
+          },
+        ],
+        usage: { total_tokens: 4096 },
+      });
+    };
+    const guest = await resolveGuest(db, new NextResponse().cookies, false);
+    const job = await acceptPrompt(db, guest, "生成计数器");
+    await claimNextJob(db);
+    await expect(
+      callModel(db, {
+        ...job,
+        stage: "plan",
+        protocol: "taskPlan",
+        prompt: "生成计数器",
+        validate: () => {
+          throw new Error("不应接受截断的计划");
+        },
+      }),
+    ).rejects.toMatchObject({ code: "OUTPUT_TRUNCATED" });
+    expect(modes).toEqual(["disabled", "disabled", "enabled"]);
+    const logs = await db.usageLog.findMany({ orderBy: { attempt: "asc" } });
+    expect(logs.map((row) => row.recoveryStrategy)).toEqual([
+      "initial",
+      "transport_retry",
+      "output_retry",
+    ]);
+    expect(logs.map((row) => row.errorCode)).toEqual([
+      "UPSTREAM",
+      "OUTPUT_TRUNCATED",
+      "OUTPUT_TRUNCATED",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env = env;
+    await dispose();
+  }
+});

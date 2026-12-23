@@ -4,7 +4,7 @@ mini-atoms 是一个用自然语言创建和修改 Web 应用的平台。用户�
 
 **当前状态**　[前端 P1–P5](docs/plans/001-frontend.md)和[后端 B1–B6](docs/plans/002-backend.md)已接入。游客可提交需求、查看项目、刷新或重开工作台。Worker 已接入[按任务生成](docs/decisions/014-task-generation.md)，一次规划后将[任务清单写入 SQLite](docs/decisions/016-task-persistence.md)，按顺序为各项创建独立会话，全部交付后统一验证、修复和发布。
 
-首次真实联调在代码生成阶段停止。[改造计划](docs/plans/004-task-generation.md)的 G0 已通过单任务真实调用，G1–G4 已通过离线或工作台测试，完整真实生成待 G5 验收。配置密钥后启动 Worker 会使用真实模型并可能产生费用。未配置时任务停止，工作台显示原因。
+首次真实联调在代码生成阶段停止。[改造计划](docs/plans/004-task-generation.md)的 G0 已通过单任务真实调用，G1–G4 已通过离线或工作台测试，第二次真实联调在规划阶段耗尽输出额度，已调整[规划思考策略](docs/decisions/018-planning-thinking.md)，完整真实生成待 G5 验收。配置密钥后启动 Worker 会使用真实模型并可能产生费用。未配置时任务停止，工作台显示原因。
 
 候选源码通过类型检查、Vite 构建与浏览器启动验证后才发布。工作台内嵌可交互应用，修改期间保留原版，新版挂载后才显示 100%。历史版本列表和用量统计展示留待 B7、B8。首版 MVP 的开发预算为 6–8 小时。
 

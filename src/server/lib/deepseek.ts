@@ -8,6 +8,7 @@ export const DEEPSEEK_MODEL = "deepseek-flash";
 export type ModelStage = "plan" | "generate" | "style" | "modify" | "repair";
 type RequestInput = {
   stage: ModelStage;
+  planThinking?: boolean;
   system: string;
   prompt: string;
   maxTokens: number;
@@ -15,6 +16,7 @@ type RequestInput = {
 
 export function buildRequest({
   stage,
+  planThinking = false,
   system,
   prompt,
   maxTokens,
@@ -26,7 +28,10 @@ export function buildRequest({
       { role: "user", content: prompt },
     ],
     thinking: {
-      type: stage === "plan" || stage === "repair" ? "enabled" : "disabled",
+      type:
+        (stage === "plan" && planThinking) || stage === "repair"
+          ? "enabled"
+          : "disabled",
     },
     max_tokens: maxTokens,
     response_format: { type: "json_object" },

@@ -38,11 +38,17 @@ type CodeCall = ModelCall & {
 };
 
 // Both transport and JSON failures share one retry budget.
-export function retryDelayMs(error: unknown, retries: number, limit: number) {
+export function retryDelayMs(
+  error: unknown,
+  retries: number,
+  limit: number,
+  canSwitchPlanMode = false,
+) {
   if (
     retries >= limit ||
     (error instanceof ModelOutputError &&
-      ["OUTPUT_TRUNCATED", "INPUT_LIMIT"].includes(error.code)) ||
+      (error.code === "INPUT_LIMIT" ||
+        (error.code === "OUTPUT_TRUNCATED" && !canSwitchPlanMode))) ||
     !(isRetryable(error) || error instanceof ModelOutputError)
   )
     return null;
@@ -71,9 +77,15 @@ export async function callModel(
   const limits = modelLimits();
   let recoveryStrategy: RecoveryStrategy = "initial";
   let feedback = "";
+  let planThinking = false;
   for (let attempt = 0; ; attempt++) {
     try {
-      const request = { stage, system: system + feedback, prompt };
+      const request = {
+        stage,
+        system: system + feedback,
+        prompt,
+        planThinking,
+      };
       if (kind === "taskPlan" || stage === "repair")
         remainingInput(
           buildRequest({
@@ -112,11 +124,26 @@ export async function callModel(
         },
       );
     } catch (error) {
-      const wait = retryDelayMs(error, attempt, limits.MODEL_MAX_RETRIES);
+      const wait = retryDelayMs(
+        error,
+        attempt,
+        limits.MODEL_MAX_RETRIES,
+        stage === "plan" && !planThinking,
+      );
       if (wait === null) throw error;
       recoveryStrategy =
         error instanceof ModelOutputError ? "output_retry" : "transport_retry";
-      if (kind === "taskPlan" && error instanceof PlanLimitError) {
+      // Transport retries keep their current mode. Only rejected plans escalate.
+      if (stage === "plan" && error instanceof ModelOutputError)
+        planThinking = true;
+      if (
+        stage === "plan" &&
+        error instanceof ModelOutputError &&
+        error.code === "OUTPUT_TRUNCATED"
+      ) {
+        feedback =
+          "\n上次规划输出被截断。请精简任务和说明，保留核心交互，返回完整的 JSON 计划。";
+      } else if (kind === "taskPlan" && error instanceof PlanLimitError) {
         feedback = `\n上次规划超限。${error.message}。保留核心交互，简化实现后重新提交完整计划。`;
       } else if (
         stage === "repair" &&

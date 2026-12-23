@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FilePlanError, validateTaskPlan } from "../src/server/agent/files";
+import { validateTaskPlan } from "../src/server/agent/files";
 import {
   parseModelOutput,
   PlanLimitError,
@@ -57,9 +57,14 @@ for (const { counts, message } of [
   });
 }
 
-test("C2 九条路径中只有八个不同文件时仍按重复路径拒绝", () => {
+test("C2 九个条目仅八个不同文件时标记首个超限位置", () => {
   const plan = planWith([3, 3, 3]);
   plan.tasks[2].files[2] = plan.tasks[1].files[0];
   const result = parseModelOutput("taskPlan", JSON.stringify(plan), "stop");
-  expect(() => validateTaskPlan(result, sources, false)).toThrow(FilePlanError);
+  expect(() => validateTaskPlan(result, sources, false)).toThrow(
+    expect.objectContaining({
+      code: "FILE_MISMATCH",
+      diagnostic: { rule: "FILE_ENTRY_LIMIT", taskIndex: 3, fileIndex: 3 },
+    }),
+  );
 });

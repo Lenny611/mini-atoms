@@ -52,6 +52,7 @@ test("G1 增量迁移保留已有用量和归属，新增诊断为空", () => {
     });
     migrate("20261222000300_tasks");
     migrate("20261222000400_request_diagnostics");
+    migrate("20261223000100_plan_diagnostic");
     expect(db.prepare("SELECT * FROM usage_logs").get()).toMatchObject({
       id: "old",
       total_tokens: 22,
@@ -60,6 +61,7 @@ test("G1 增量迁移保留已有用量和归属，新增诊断为空", () => {
       content_type: null,
       content_chars: null,
       recovery_strategy: null,
+      plan_diagnostic: null,
     });
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {

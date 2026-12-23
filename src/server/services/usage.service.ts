@@ -1,6 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { safeDiagnosticPath } from "../agent/files";
+import {
+  planDiagnosticSchema,
+  safeDiagnosticPath,
+  type PlanDiagnostic,
+} from "../agent/files";
 
 type Task = { projectId: string; jobId: string };
 
@@ -154,13 +158,19 @@ export function recordUsage(
 export function updateUsage(
   db: Prisma.TransactionClient,
   id: string,
-  details: { errorCode?: string | null; tools?: ToolDiagnostic[] },
+  details: {
+    errorCode?: string | null;
+    tools?: ToolDiagnostic[];
+    planDiagnostic?: PlanDiagnostic;
+  },
 ) {
   const tools = toolDiagnostic.array().optional().parse(details.tools);
   return db.usageLog.update({
     where: { id },
     data: {
       errorCode: category.parse(details.errorCode),
+      planDiagnostic: planDiagnosticSchema.safeParse(details.planDiagnostic)
+        .data,
       tools,
       toolCount: tools?.filter((tool) => tool.executed !== false).length,
     },

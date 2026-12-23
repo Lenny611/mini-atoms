@@ -17,6 +17,7 @@ import {
   type RecoveryStrategy,
   type ToolDiagnostic,
 } from "../services/usage.service";
+import { FilePlanError } from "./files";
 import { ModelOutputError } from "./protocol";
 
 type Attempt = {
@@ -117,7 +118,7 @@ export async function runAttempt<T>(
 
 export async function validateAttempt<T>(
   db: PrismaClient,
-  row: { id: string; finishReason: string | null },
+  row: { id: string; stage: string; finishReason: string | null },
   validate: (tools: ToolDiagnostic[]) => Promise<T>,
 ) {
   const tools: ToolDiagnostic[] = [];
@@ -130,6 +131,10 @@ export async function validateAttempt<T>(
     await updateUsage(db, row.id, {
       errorCode:
         error instanceof ModelOutputError ? error.code : "PROCESSING_ERROR",
+      planDiagnostic:
+        row.stage === "plan" && error instanceof FilePlanError
+          ? error.diagnostic
+          : undefined,
       tools: tools.length ? tools : undefined,
     });
     throw error;

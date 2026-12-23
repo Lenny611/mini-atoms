@@ -105,6 +105,7 @@ model UsageLog {
   reasoningTokens  Int?     @map("reasoning_tokens")
   errorCode        String?  @map("error_code")
   toolCount        Int?     @map("tool_count")
+  planDiagnostic   Json?    @map("plan_diagnostic")
   tools            Json?
   toolsEnabled     Boolean? @map("tools_enabled")
   requestChars     Int?     @map("request_chars")

@@ -21,7 +21,10 @@ import {
 } from "./protocol";
 
 export class FilePlanError extends ModelOutputError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly diagnostic?: PlanDiagnostic,
+  ) {
     super(message, "FILE_MISMATCH");
   }
 }
@@ -85,6 +88,34 @@ export function safeDiagnosticPath(path: string) {
   )
     return undefined;
   return path;
+}
+
+const position = z.int32().positive().optional();
+export const planDiagnosticSchema = z.object({
+  rule: z.enum([
+    "FILE_ENTRY_LIMIT",
+    "PATH_OUT_OF_SCOPE",
+    "DUPLICATE_PATH",
+    "CREATE_EXISTING_FILE",
+    "MODIFY_MISSING_FILE",
+    "MISSING_ENTRY",
+    "DUPLICATE_TASK_ID",
+    "DEPENDENCY_UNAVAILABLE",
+  ]),
+  taskIndex: position,
+  fileIndex: position,
+  dependencyIndex: position,
+  conflictTaskIndex: position,
+  conflictFileIndex: position,
+  path: z
+    .string()
+    .refine((path) => writable(path) && safeDiagnosticPath(path) === path)
+    .optional(),
+});
+export type PlanDiagnostic = z.infer<typeof planDiagnosticSchema>;
+
+function diagnosticPath(path: string) {
+  return writable(path) && safeDiagnosticPath(path) ? { path } : {};
 }
 
 async function assertDirectory(path: string) {
@@ -189,22 +220,50 @@ export function validatePlan(
   plan: ModelOutput<"plan">,
   sources: Record<string, string>,
 ) {
-  if (!plan.files.length) throw new FilePlanError("文件计划不能为空");
+  validateFiles(plan.files, sources);
+}
+
+type LocatedFile = ModelOutput<"plan">["files"][number] & {
+  taskIndex?: number;
+  fileIndex?: number;
+};
+
+function validateFiles(files: LocatedFile[], sources: Record<string, string>) {
+  if (!files.length) throw new FilePlanError("文件计划不能为空");
   // Avoid aliases on case-insensitive and Unicode-normalizing filesystems.
   const key = (path: string) => path.normalize("NFC").toLowerCase();
   const known = new Set(Object.keys(sources).map(key));
-  const seen = new Set<string>();
-  for (const { path, action } of plan.files) {
-    if (!writable(path)) throw new FilePlanError("文件路径超出业务源码范围");
+  const seen = new Map<string, number>();
+  for (const [index, file] of files.entries()) {
+    const { path, action, taskIndex, fileIndex = index + 1 } = file;
+    const location = { taskIndex, fileIndex };
+    if (!writable(path))
+      throw new FilePlanError("文件路径超出业务源码范围", {
+        rule: "PATH_OUT_OF_SCOPE",
+        ...location,
+      });
     const id = key(path);
-    if (seen.has(id)) throw new FilePlanError("计划中存在重复路径");
-    seen.add(id);
+    const prior = seen.get(id);
+    if (prior !== undefined)
+      throw new FilePlanError("计划中存在重复路径", {
+        rule: "DUPLICATE_PATH",
+        ...location,
+        ...diagnosticPath(path),
+        conflictTaskIndex: files[prior].taskIndex,
+        conflictFileIndex: files[prior].fileIndex ?? prior + 1,
+      });
+    seen.set(id, index);
     if (
       action === "create"
         ? known.has(id)
         : action !== "modify" || !Object.hasOwn(sources, path)
     )
-      throw new FilePlanError("仅能新增不存在的文件或修改已有文件");
+      throw new FilePlanError("仅能新增不存在的文件或修改已有文件", {
+        rule:
+          action === "create" ? "CREATE_EXISTING_FILE" : "MODIFY_MISSING_FILE",
+        ...location,
+        ...diagnosticPath(path),
+      });
   }
 }
 
@@ -298,25 +357,53 @@ export function validateTaskSequence(
   sources: Record<string, string>,
   isModification: boolean,
 ) {
-  const files = tasks.flatMap((task) => task.files);
-  if (tasks.length > MAX_PLAN_TASKS || files.length > MAX_PLAN_FILES)
+  const files = tasks.flatMap((task, i) =>
+    task.files.map((file, j) => ({
+      ...file,
+      taskIndex: i + 1,
+      fileIndex: j + 1,
+    })),
+  );
+  if (tasks.length > MAX_PLAN_TASKS)
     throw new FilePlanError("任务计划超出范围");
-  validatePlan({ summary: "任务文件校验", files }, sources);
+  // The schema counts distinct paths. Duplicate entries can still exceed this guard.
+  const overflow = files[MAX_PLAN_FILES];
+  if (overflow)
+    throw new FilePlanError("任务计划超出范围", {
+      rule: "FILE_ENTRY_LIMIT",
+      taskIndex: overflow.taskIndex,
+      fileIndex: overflow.fileIndex,
+    });
+  validateFiles(files, sources);
   const targets = new Set(files.map(({ path }) => path));
   if (!isModification && !targets.has("src/App.tsx"))
-    throw new FilePlanError("首次创建必须修改 src/App.tsx");
+    throw new FilePlanError("首次创建必须修改 src/App.tsx", {
+      rule: "MISSING_ENTRY",
+    });
 
   // An existing file scheduled for changes must be delivered before its consumers.
   const available = new Set(
     Object.keys(sources).filter((path) => writable(path) && !targets.has(path)),
   );
-  const ids = new Set<string>();
-  for (const task of tasks) {
-    if (ids.has(task.id)) throw new FilePlanError("任务编号重复");
-    ids.add(task.id);
-    for (const path of task.dependencies) {
+  const ids = new Map<string, number>();
+  for (const [index, task] of tasks.entries()) {
+    const taskIndex = index + 1;
+    const conflictTaskIndex = ids.get(task.id);
+    if (conflictTaskIndex !== undefined)
+      throw new FilePlanError("任务编号重复", {
+        rule: "DUPLICATE_TASK_ID",
+        taskIndex,
+        conflictTaskIndex,
+      });
+    ids.set(task.id, taskIndex);
+    for (const [i, path] of task.dependencies.entries()) {
       if (!available.has(path))
-        throw new FilePlanError("依赖文件不存在或尚未交付");
+        throw new FilePlanError("依赖文件不存在或尚未交付", {
+          rule: "DEPENDENCY_UNAVAILABLE",
+          taskIndex,
+          dependencyIndex: i + 1,
+          ...diagnosticPath(path),
+        });
     }
     for (const file of task.files) available.add(file.path);
   }

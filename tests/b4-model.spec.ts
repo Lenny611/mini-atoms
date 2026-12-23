@@ -78,7 +78,7 @@ test("B4.3 请求和解析共用重试上限，授权和余额问题不重试", 
   expect(retryDelayMs(new BudgetExceededError(), 0, 2)).toBeNull();
 });
 
-test("规划网络重试不切换思考，结果不合格才开启，思考后再截断停止", async () => {
+test("规划网络重试和精简重试均关闭思考，再次截断即使仍有次数也停止", async () => {
   const { db, dispose } = await createTestDatabase();
   const originalFetch = globalThis.fetch;
   const env = process.env;
@@ -122,7 +122,7 @@ test("规划网络重试不切换思考，结果不合格才开启，思考后�
         },
       }),
     ).rejects.toMatchObject({ code: "OUTPUT_TRUNCATED" });
-    expect(modes).toEqual(["disabled", "disabled", "enabled"]);
+    expect(modes).toEqual(["disabled", "disabled", "disabled"]);
     const logs = await db.usageLog.findMany({ orderBy: { attempt: "asc" } });
     expect(logs.map((row) => row.recoveryStrategy)).toEqual([
       "initial",

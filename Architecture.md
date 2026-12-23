@@ -50,7 +50,7 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 
 C4 将本轮交付说明沿 Worker 调用链传至发布事务，和版本一起保存为一条对话消息。仅从 delivery 生成纯文本，省略空项。项目详情在上次成功任务中同时返回版本 ID 和版本号，工作台按版本号暂时隐藏尚未挂载的消息，预览就绪后再显示。发布失败不会新增消息，挂载失败回退时仅将对应说明改成失败原因并移除版本号。说明描述规划范围，业务交互仍需实际验收。
 
-**改造进度**　G1 已完成调用诊断和思考开关，G2 已独立实现规划和[任务持久化](docs/decisions/016-task-persistence.md)。　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。[首次规划关闭思考，结果不合格后开启思考重试](docs/decisions/018-planning-thinking.md)，修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，已在 [G4](docs/plans/004-task-generation.md) 接入 Worker。
+**改造进度**　G1 已完成调用诊断和思考开关，G2 已独立实现规划和[任务持久化](docs/decisions/016-task-persistence.md)。　[决策 014](docs/decisions/014-task-generation.md)将整批生成调整为一次规划和多个独立任务。平台选择有限上下文，顺序写入候选，最终统一验证。[规划及重试均关闭思考](docs/decisions/022-planning-retry.md)，修复开启思考，普通代码生成关闭，逐次记录结束原因和用量。[决策 015](docs/decisions/015-read-tools.md)补充了子任务只读工具，已通过 G0 单任务验证，已在 [G4](docs/plans/004-task-generation.md) 接入 Worker。
 
 G2 的规划入口一次生成 SPEC 与有序任务，校验后将 SPEC.md 放在 `data/projects/<projectId>/metadata/<jobId>/`，SQLite Task 表保存目标、验收条件、依赖、可写文件、顺序和执行状态。只读工具首次访问时按当前任务取得快照，虚拟 plan.json 反映当时的任务列表与状态。后续任务通过新快照读取前序成果。停止 Job 时同步停止运行中的子任务，未全部交付的计划无法发布。[串行执行器](src/server/agent/generate.ts)逐项领取任务。[R2](docs/plans/006-task-recovery.md) 在每项文件写入后重新读取候选业务源码，核对计划、SPEC、完成顺序和发布基线后才标记完成。当前任务部分写入时，仅在其他业务源码仍与内存预期一致时还原该任务的文件。最后对照原始计划复核所有状态，核对候选源码与基线及各次交付是否一致，再进入 B6。
 
@@ -62,9 +62,9 @@ R3 在已领取的子任务内处理空正文和工具停滞。执行器先按 R
 
 #### 模型请求与计量
 
-平台服务端通过 [OpenAI Node.js SDK](docs/decisions/005-model-access.md) 非流式调用 DeepSeek V4.1 Flash 的 Chat Completions 接口。正常流程先规划，再生成业务文件。按[两套 JSON 协议](docs/decisions/007-json-output.md)，规划返回 SPEC 和任务清单，各任务通过独立会话交付变更文件的完整内容，修复时复用第二套协议。规划重试仅在已收到不合格规划结果后开启思考，自动修复开启思考，首次生成、普通修改、简单样式修改及只读工具会话关闭思考。
+平台服务端通过 [OpenAI Node.js SDK](docs/decisions/005-model-access.md) 非流式调用 DeepSeek V4.1 Flash 的 Chat Completions 接口。正常流程先规划，再生成业务文件。按[两套 JSON 协议](docs/decisions/007-json-output.md)，规划返回 SPEC 和任务清单，各任务通过独立会话交付变更文件的完整内容，修复时复用第二套协议。创建和修改的规划请求全程关闭思考，自动修复开启思考，首次生成、普通修改、简单样式修改及只读工具会话关闭思考。
 
-[预算与重试决策](docs/decisions/012-model-budget.md)规定每应用累计已知用量默认 10 万 Token。受理时和每次请求前检查。调用层在解析前保存 usage，缺失字段记未知。传输异常与可重试的协议错误共享重试上限。明确收到 length 时直接停止，避免按相同上限重复请求。真实调用验收与普通测试分开运行。
+[预算与重试决策](docs/decisions/012-model-budget.md)规定每应用累计已知用量默认 10 万 Token。受理时和每次请求前检查。调用层在解析前保存 usage，缺失字段记未知。传输异常与可重试的协议错误共享重试上限。每次规划首次收到 length 时，可在共享重试预算内要求精简并完整重交一次，再次截断即停止。生成和修复收到 length 时直接停止。真实调用验收与普通测试分开运行。
 
 [统一请求记录](src/server/agent/attempt.ts)为每次模型请求写入一条 UsageLog。attempt 从 1 开始，round 用于区分工具会话轮次或修复轮次。子任务请求按计划中的 taskId 记录，规划和整体验证修复通过阶段区分。收到响应先记录耗时、结束原因和用量，再在同一行补充错误分类或工具摘要。无响应时用量未知，未发请求不记账。[R0](docs/plans/006-task-recovery.md) 记录工具开关、序列化请求字符数、正文类型和字符数、当前请求的重试策略。工具摘要包含名称、耗时、结果字符数、分页、是否提供新信息、目标类别、安全相对路径和失败分支。历史记录缺失字段保持未知。诊断仅供服务端排查，工具返回给模型的内容不变。
 

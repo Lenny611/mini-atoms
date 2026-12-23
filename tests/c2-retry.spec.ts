@@ -143,7 +143,7 @@ for (const scenario of ["纠正计划", "持续超限", "额度用尽"] as const
         }
       }
       expect(requests.map((body) => JSON.parse(body).thinking.type)).toEqual(
-        requests.map((_, i) => (i === 0 ? "disabled" : "enabled")),
+        requests.map(() => "disabled"),
       );
       const logs = await db.usageLog.findMany({ orderBy: { attempt: "asc" } });
       expect(logs).toHaveLength(requests.length);

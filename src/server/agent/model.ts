@@ -42,13 +42,13 @@ export function retryDelayMs(
   error: unknown,
   retries: number,
   limit: number,
-  canSwitchPlanMode = false,
+  canShortenPlan = false,
 ) {
   if (
     retries >= limit ||
     (error instanceof ModelOutputError &&
       (error.code === "INPUT_LIMIT" ||
-        (error.code === "OUTPUT_TRUNCATED" && !canSwitchPlanMode))) ||
+        (error.code === "OUTPUT_TRUNCATED" && !canShortenPlan))) ||
     !(isRetryable(error) || error instanceof ModelOutputError)
   )
     return null;
@@ -77,14 +77,13 @@ export async function callModel(
   const limits = modelLimits();
   let recoveryStrategy: RecoveryStrategy = "initial";
   let feedback = "";
-  let planThinking = false;
+  let shortenedPlan = false;
   for (let attempt = 0; ; attempt++) {
     try {
       const request = {
         stage,
         system: system + feedback,
         prompt,
-        planThinking,
       };
       if (kind === "taskPlan" || stage === "repair")
         remainingInput(
@@ -128,19 +127,17 @@ export async function callModel(
         error,
         attempt,
         limits.MODEL_MAX_RETRIES,
-        stage === "plan" && !planThinking,
+        stage === "plan" && !shortenedPlan,
       );
       if (wait === null) throw error;
       recoveryStrategy =
         error instanceof ModelOutputError ? "output_retry" : "transport_retry";
-      // Transport retries keep their current mode. Only rejected plans escalate.
-      if (stage === "plan" && error instanceof ModelOutputError)
-        planThinking = true;
       if (
         stage === "plan" &&
         error instanceof ModelOutputError &&
         error.code === "OUTPUT_TRUNCATED"
       ) {
+        shortenedPlan = true;
         feedback =
           "\n上次规划输出被截断。请精简任务和说明，保留核心交互，返回完整的 JSON 计划。";
       } else if (kind === "taskPlan" && error instanceof PlanLimitError) {

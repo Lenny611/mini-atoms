@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | D1 基础环境 | 普通用户可运行 Node.js、npm 和 Git，数据可读写，目录权限、Swap 和 SSH 重连正常 | 已通过 |
 | D2 依赖与兼容性 | 记录部署提交，安装平台与模板依赖，验证模板类型检查、构建及 Chromium 沙箱内交互 | 已通过 |
-| D3 生产构建 | 初始化空 SQLite 库并迁移，检查工程、构建 Web 和 Worker，记录内存及 Swap 使用 | 待执行 |
+| D3 生产构建 | 初始化空 SQLite 库并迁移，检查工程、构建 Web 和 Worker，记录内存及 Swap 使用 | 已通过 |
 | D4 服务管理 | systemd 分别管理 Web 与 Worker，验证开机自启配置、异常重启及日志 | 待执行 |
 | D5 受限公网访问 | 核对安全组和防火墙，实测 IP 加端口访问、游客身份、API 和隔离环境下的预览 | 待执行 |
 | D6 真实验收 | 用户发起创建及修改，检查交互、版本切换、持久化、用量和资源峰值 | 待执行 |
@@ -54,11 +54,11 @@ SSH 重连后，以非登录系统用户 `mini-atoms` 在精简环境中运行 N
 
 ## D3 生产配置、数据库与构建
 
-- [ ] 在 `/etc/mini-atoms/common.env` 设置下表公共变量。预留管理员控制的 `worker.env`，由用户填写 `DEEPSEEK_API_KEY`。安装和构建阶段不加载密钥。
-- [ ] 用相同的数据库地址执行 `npm run db:generate` 和 `npm run db:migrate`，确认新库归属及写权限。若目标已有业务数据，停止初始化并核对路径。
-- [ ] 依次运行 `npm run check`、`npm run build` 和 `npm run build:worker`，记录内存和 Swap 峰值。
+- [x] 在 `/etc/mini-atoms/common.env` 设置下表公共变量。预留管理员控制的 `worker.env`，由用户填写 `DEEPSEEK_API_KEY`。安装和构建阶段不加载密钥。
+- [x] 用相同的数据库地址执行 `npm run db:generate` 和 `npm run db:migrate`，确认新库归属及写权限。若目标已有业务数据，停止初始化并核对路径。
+- [x] 依次运行 `npm run check`、`npm run build` 和 `npm run build:worker`，记录内存和 Swap 峰值。
 
-| 公共变量 | 计划值 |
+| 公共变量 | 实测配置 |
 | --- | --- |
 | `NODE_ENV` | `production` |
 | `DATABASE_URL` | `file:/var/lib/mini-atoms/mini-atoms.db` |
@@ -68,6 +68,16 @@ SSH 重连后，以非登录系统用户 `mini-atoms` 在精简环境中运行 N
 Worker 沿用 `MODEL_TIMEOUT_MS=120000`、`MODEL_MAX_RETRIES=2`、`MODEL_MAX_REPAIRS=2`。用量按[项目额度规则](../decisions/012-model-budget.md)统计。
 
 **验收**　迁移全部应用，项目、版本、任务表为空。三条检查和构建命令均成功，未发生内存不足导致的进程终止。密钥不进入构建产物或仓库。
+
+**实测记录**　ECS 使用 D2 的 `74c6633` 源码，以无密钥的精简环境构建。公共配置和留空的 `worker.env` 均属 root，权限为 `0600`。Prisma Client 6.19.3 生成成功，5 项迁移全部生效。新库归 `mini-atoms` 所有，权限为 `0600`，构建前后 7 张业务表均为空。
+
+| 命令 | 结果 | 耗时 | 全机内存峰值 | Swap 峰值 |
+| --- | --- | ---: | ---: | ---: |
+| `npm run check` | 通过 | 34.0 秒 | 983.8 MiB | 0.5 MiB |
+| `npm run build` | 通过 | 46.4 秒 | 1031.4 MiB | 0.5 MiB |
+| `npm run build:worker` | 通过 | 7.6 秒 | 676.1 MiB | 0.5 MiB |
+
+每 200 毫秒采样，全机内存按 `MemTotal - MemAvailable` 计算，`oom_kill` 计数保持为 0。已在 D2 构建目录确认 `.next/BUILD_ID`、`.next/server` 和 `out/worker/server/workers/main.js` 存在。未启动服务，真实生成的资源消耗待 D6 验证。
 
 ## D4 systemd 服务管理
 

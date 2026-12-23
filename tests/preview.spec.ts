@@ -140,7 +140,10 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     });
     await p.reload();
     await expect(preview(p).locator("output")).toHaveText("合计 20");
-    await p.getByRole("textbox").fill("增加按类别统计");
+    const categories = Array.from({ length: 32 }, (_, i) => `分类 ${i + 1}`);
+    await p
+      .getByRole("textbox")
+      .fill(["增加按类别统计", ...categories].join("\n"));
     await p.getByRole("textbox").press("Enter");
     await expect(bar).toHaveAttribute("value", "0");
     const edit = await prepare(undefined, first.sourcePath);
@@ -252,6 +255,16 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     expect(attempts).toEqual(["T1", "T2", "T2"]);
     expect(generated).toBe(true);
     await expect(progress).toHaveAttribute("value", "70");
+    const log = next.getByRole("log");
+    await expect
+      .poll(() => log.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(50);
+    await log.evaluate((el) => el.scrollTo(0, 0));
+    const history = next.getByRole("button", { name: "版本记录" });
+    const dialog = next.getByRole("dialog", { name: "版本记录" });
+    const mounted = dialog
+      .getByRole("listitem")
+      .filter({ hasText: "当前预览" });
     // Hold only the next preview navigation so we can inspect the mount boundary.
     let resume!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -274,6 +287,12 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
       await expect(next.getByRole("article")).toHaveCount(1);
       await expect(next.getByRole("log")).not.toContainText(delivery.scope);
       await expect(frame.locator("output")).toHaveText("合计 25");
+      await history.click();
+      await expect(dialog).toContainText(original);
+      await expect(mounted).toContainText("版本 1");
+      await expect(dialog).not.toContainText(delivery.scope);
+      await expect(dialog).not.toContainText("版本 2");
+      await next.keyboard.press("Escape");
     } finally {
       resume();
     }
@@ -298,6 +317,15 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
       await expect(latest).not.toContainText("保留 rows 数据结构");
     }
     await checkDelivery(next);
+    expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+    await frame.locator("[name=name]").fill("保留未提交内容");
+    await history.click();
+    await expect(dialog.getByRole("listitem")).toHaveText([/版本 2/, /版本 1/]);
+    await expect(mounted).toContainText("版本 2");
+    await expect(dialog).toContainText(delivery.scope);
+    await expect(dialog).toContainText(original);
+    await next.keyboard.press("Escape");
+    await expect(frame.locator("[name=name]")).toHaveValue("保留未提交内容");
     await expect(frame.locator("p")).toHaveText("餐饮 12 交通 13");
     await expect(frame.locator("p")).toHaveCSS("font-weight", "700");
     await add(next, "餐饮", "1", 26);
@@ -378,6 +406,12 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     await expect(reopened.getByRole("log")).not.toContainText("版本 2");
     await expect(reopened.getByRole("log")).toContainText(original);
     await expect(reopened.getByRole("log")).toContainText("版本 1");
+    await reopened.getByRole("button", { name: "版本记录" }).click();
+    const recovered = reopened.getByRole("dialog", { name: "版本记录" });
+    await expect(recovered).toContainText(original);
+    await expect(recovered).not.toContainText("版本 2");
+    await expect(recovered).not.toContainText("当前预览");
+    await reopened.keyboard.press("Escape");
 
     // A silent first launch should time out twice, then clear the pointer.
     const independentHtml = await readFile(

@@ -1,5 +1,8 @@
 import { Workspace } from "@/components/workspace/Workspace";
 import { notFound } from "next/navigation";
+import type { Viewport } from "next";
+
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 export default async function WorkspacePage({
   params,

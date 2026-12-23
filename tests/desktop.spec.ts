@@ -93,3 +93,40 @@ for (const width of [390, 1024]) {
     ).toBe(width);
   });
 }
+
+test("U3 工作台窄屏上下排列，平板并排，版本记录可键盘关闭", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("textbox").fill("创建个人任务清单".repeat(20));
+  await page.getByRole("button", { name: "开始创建" }).click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("value", "0");
+  const history = page.getByRole("button", { name: "版本记录" });
+  await history.click();
+  const dialog = page.getByRole("dialog", { name: "版本记录" });
+  await expect(dialog).toContainText("暂无版本");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(history).toBeFocused();
+  for (const [width, height] of [
+    [390, 844],
+    [390, 510],
+    [1024, 768],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const preview = page.getByRole("region", { name: "应用预览" });
+    const send = page.getByRole("button", { name: "发送", exact: true });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("textbox")).toBeInViewport({ ratio: 1 });
+    const panel = await preview.boundingBox();
+    const button = await send.boundingBox();
+    if (!panel || !button) throw new Error("缺少预览或发送按钮");
+    if (width === 390)
+      expect(panel.y).toBeGreaterThanOrEqual(button.y + button.height);
+    else expect(panel.x).toBeGreaterThanOrEqual(button.x + button.width);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+  }
+});

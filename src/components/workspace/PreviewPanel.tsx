@@ -90,7 +90,7 @@ export function PreviewPanel({
   return (
     <section
       aria-label="应用预览"
-      className="relative m-2 min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white"
+      className="relative min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-background"
     >
       {/* Keep the mounted iframe and its state when a pending version becomes active. */}
       {frames.map((id) => (

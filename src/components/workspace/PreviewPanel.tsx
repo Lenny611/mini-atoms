@@ -4,7 +4,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { PREVIEW_SANDBOX } from "@/shared/preview";
 import { previewStorage } from "./previewStorage";
 import { Button } from "@/components/ui/button";
-import { AppWindow, LoaderCircle } from "lucide-react";
+import {
+  AppWindow,
+  LoaderCircle,
+  Monitor,
+  RotateCw,
+  Smartphone,
+} from "lucide-react";
 
 type PreviewProps = {
   projectId: string;
@@ -32,8 +38,18 @@ export function PreviewPanel({
   const frame = useRef<HTMLIFrameElement>(null);
   const current = useRef<HTMLIFrameElement>(null);
   const [storageError, setStorageError] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [refresh, setRefresh] = useState<"idle" | "loading" | "failed">("idle");
+  const [revision, setRevision] = useState(0);
+  // A new publication supersedes an in-flight reload of the old version.
+  const canRefresh =
+    !!active && active === versionId && versionId !== unavailable;
+  if (!canRefresh && refresh !== "idle") setRefresh("idle");
+  const refreshing = canRefresh && refresh === "loading";
   const pending =
-    versionId && versionId !== active && versionId !== unavailable
+    versionId &&
+    (versionId !== active || refreshing) &&
+    versionId !== unavailable
       ? versionId
       : undefined;
 
@@ -57,7 +73,9 @@ export function PreviewPanel({
         return;
       }
       finished = true;
-      onFailure(pending, reason);
+      // The current frame proves this version still works. Don't roll it back.
+      if (refreshing) setRefresh("failed");
+      else onFailure(pending, reason);
     }
     function receive(event: MessageEvent) {
       if (event.origin !== "null") return;
@@ -72,7 +90,10 @@ export function PreviewPanel({
           return;
         }
         finished = true;
-        onReady(pending);
+        if (refreshing) {
+          setRevision((value) => value + 1);
+          setRefresh("idle");
+        } else onReady(pending);
       } else if (event.data?.type === "mini-atoms:error") fail("error");
       else next.receive(target, event.data, true);
     }
@@ -83,40 +104,73 @@ export function PreviewPanel({
       window.clearTimeout(timeout);
       window.removeEventListener("message", receive);
     };
-  }, [projectId, active, pending, onReady, onFailure]);
+  }, [projectId, active, pending, refreshing, onReady, onFailure]);
   const showRetry = !!versionId && versionId === unavailable;
-  const frames = [active, pending].filter((id): id is string => !!id);
+  const frames = [
+    { id: active, visible: true, revision },
+    {
+      id: pending,
+      visible: false,
+      revision: refreshing ? revision + 1 : revision,
+    },
+  ];
   const Icon = loading || pending ? LoaderCircle : AppWindow;
   return (
     <section
       aria-label="应用预览"
-      className="relative min-h-0 min-w-0 overflow-hidden rounded-2xl border border-line bg-background"
+      className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-background"
     >
-      {/* Keep the mounted iframe and its state when a pending version becomes active. */}
-      {frames.map((id) => (
-        <iframe
-          key={id}
-          ref={id === pending ? frame : current}
-          title={id === active ? "应用预览" : "正在准备应用预览"}
-          sandbox={PREVIEW_SANDBOX}
-          referrerPolicy="no-referrer"
-          className={
-            id === active
-              ? "block size-full border-0"
-              : "invisible absolute inset-0 size-full border-0"
-          }
-          src={`/preview/${encodeURIComponent(projectId)}/${encodeURIComponent(id)}/index.html`}
-        />
-      ))}
-      {storageError && (
-        <div role="alert" className="absolute bottom-2 left-2 bg-white p-2">
-          浏览器本地存储不可用，数据可能无法保存。
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 sm:px-4 sm:py-2.5">
+        <h2 className="mr-auto flex items-center gap-2 text-sm font-semibold sm:text-base">
+          <AppWindow aria-hidden className="size-[18px] text-primary" />
+          应用预览
+        </h2>
+        <div
+          role="group"
+          aria-label="预览尺寸"
+          className="flex rounded-lg bg-rail p-0.5 text-muted-foreground"
+        >
+          {[
+            { label: "桌面预览", phone: false, Device: Monitor },
+            { label: "手机预览", phone: true, Device: Smartphone },
+          ].map(({ label, phone, Device }) => (
+            <Button
+              key={label}
+              variant="ghost"
+              size="icon-sm"
+              aria-label={label}
+              title={label}
+              aria-pressed={mobile === phone}
+              onClick={() => setMobile(phone)}
+              className="aria-pressed:bg-background aria-pressed:text-primary aria-pressed:shadow-sm"
+            >
+              <Device aria-hidden />
+            </Button>
+          ))}
         </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="刷新预览"
+          title="刷新预览"
+          disabled={!canRefresh || refreshing}
+          onClick={() => setRefresh("loading")}
+        >
+          <RotateCw
+            aria-hidden
+            className={refreshing ? "motion-safe:animate-spin" : undefined}
+          />
+        </Button>
+      </header>
+      {refresh === "failed" && (
+        <p role="alert" className="bg-rail px-4 py-2 text-sm text-destructive">
+          刷新未成功，已保留当前预览。
+        </p>
       )}
       {showRetry && (
         <div
           role="alert"
-          className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1 text-sm shadow-sm"
+          className="flex items-center justify-center gap-2 bg-rail px-3 py-1 text-sm"
         >
           {active ? "新版本未能加载，已保留原版本" : "预览暂时无法加载"}
           <Button
@@ -128,32 +182,65 @@ export function PreviewPanel({
           </Button>
         </div>
       )}
-      {!active && (
+      <div className="relative min-h-0 flex-1 bg-[radial-gradient(#e7e9f0_0.8px,transparent_0.8px)] bg-size-[20px_20px]">
         <div
-          role="status"
-          className="grid h-full place-content-center justify-items-center gap-3 bg-[radial-gradient(#e7e9f0_0.8px,transparent_0.8px)] bg-size-[20px_20px] text-center"
+          className={
+            mobile
+              ? "relative mx-auto h-full max-w-[390px] shadow-sm"
+              : "relative h-full"
+          }
         >
-          <div className="mb-2 grid size-16 place-items-center rounded-2xl border border-indigo-100 bg-indigo-50 text-primary">
-            <Icon
-              aria-hidden
-              className={loading ? "size-7 animate-spin" : "size-8"}
-              strokeWidth={1.6}
-            />
-          </div>
-          <h2 className="text-lg font-semibold">应用预览</h2>
-          <p className="px-4 text-sm text-muted-foreground">
-            {pending
-              ? "正在准备预览…"
-              : showRetry
-                ? "请重试加载预览"
-                : loading
-                  ? "正在读取项目…"
-                  : failed
-                    ? "项目加载后即可查看预览"
-                    : "应用生成后将在这里显示"}
-          </p>
+          {/* A reload needs two frames of the same version until the new one is ready. */}
+          {frames.map(
+            ({ id, visible, revision }) =>
+              id && (
+                <iframe
+                  key={`${id}:${revision}`}
+                  ref={visible ? current : frame}
+                  title={visible ? "应用预览" : "正在准备应用预览"}
+                  sandbox={PREVIEW_SANDBOX}
+                  referrerPolicy="no-referrer"
+                  className={
+                    visible
+                      ? "block size-full border-0 bg-background"
+                      : "invisible absolute inset-0 size-full border-0"
+                  }
+                  src={`/preview/${encodeURIComponent(projectId)}/${encodeURIComponent(id)}/index.html`}
+                />
+              ),
+          )}
         </div>
-      )}
+        {storageError && (
+          <div role="alert" className="absolute bottom-2 left-2 bg-white p-2">
+            浏览器本地存储不可用，数据可能无法保存。
+          </div>
+        )}
+        {!active && (
+          <div
+            role="status"
+            className="absolute inset-0 grid place-content-center justify-items-center gap-3 text-center"
+          >
+            <div className="mb-2 grid size-16 place-items-center rounded-2xl border border-indigo-100 bg-indigo-50 text-primary">
+              <Icon
+                aria-hidden
+                className={loading ? "size-7 animate-spin" : "size-8"}
+                strokeWidth={1.6}
+              />
+            </div>
+            <p className="px-4 text-sm text-muted-foreground">
+              {pending
+                ? "正在准备预览…"
+                : showRetry
+                  ? "请重试加载预览"
+                  : loading
+                    ? "正在读取项目…"
+                    : failed
+                      ? "项目加载后即可查看预览"
+                      : "应用生成后将在这里显示"}
+            </p>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

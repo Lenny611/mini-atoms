@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFile, readFile } from "node:fs/promises";
@@ -31,6 +31,82 @@ export default function App(){
     <button>记账</button><output>合计 {total()}</output>
   </form>
 }`;
+
+function failPreviewLoads(page: Page) {
+  return page.route(
+    "**/preview/**/index.html",
+    (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<script>parent.postMessage({type:"mini-atoms:error"},"*")</script>',
+      }),
+    { times: 2 },
+  );
+}
+
+async function checkPreviewToolbar(page: Page) {
+  const mobile = page.getByRole("button", { name: "手机预览" });
+  const desktop = page.getByRole("button", { name: "桌面预览" });
+  const refresh = page.getByRole("button", { name: "刷新预览" });
+  const frame = page.locator('iframe[title="应用预览"]');
+  const app = frame.contentFrame();
+  const field = app.locator("[name=name]");
+  const posts: string[] = [];
+  const record = (req: Request) => {
+    if (req.method() === "POST") posts.push(req.url());
+  };
+  page.on("request", record);
+  await field.fill("未提交的备注");
+  await mobile.click();
+  await expect(mobile).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => frame.evaluate((el) => el.clientWidth)).toBe(390);
+  await expect(field).toHaveValue("未提交的备注");
+  await desktop.click();
+  await expect(desktop).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(() => frame.evaluate((el) => el.clientWidth))
+    .toBeGreaterThan(390);
+  await expect(field).toHaveValue("未提交的备注");
+
+  const pattern = "**/preview/**/index.html";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    pattern,
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await refresh.click();
+    await expect(page.locator("iframe")).toHaveCount(2);
+    await expect(refresh).toBeDisabled();
+    await field.fill("刷新期间旧版可操作");
+  } finally {
+    release();
+  }
+  await expect(refresh).toBeEnabled();
+  await expect(page.locator("iframe")).toHaveCount(1);
+  await expect(field).toHaveValue("");
+  await expect(app.locator("output")).toHaveText("合计 20");
+
+  // Both attempts fail. The working frame must survive without a rollback.
+  await field.fill("保留原内容");
+  await failPreviewLoads(page);
+  await refresh.click();
+  await expect(
+    page.getByRole("region", { name: "应用预览" }).getByRole("alert"),
+  ).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  await expect(field).toHaveValue("保留原内容");
+  await expect(page.locator("iframe")).toHaveCount(1);
+  page.off("request", record);
+  expect(posts).toEqual([]);
+}
 
 test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
   page,
@@ -127,6 +203,11 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     };
     await add(p, "餐饮", "12", 12);
     await add(p, "交通", "8", 20);
+    await p.screenshot({ path: "test-results/u4-workspace.png" });
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.screenshot({ path: "test-results/u4-mobile.png" });
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await checkPreviewToolbar(p);
     await p.evaluate(async () => {
       const unrelated = document.createElement("iframe");
       unrelated.sandbox.add("allow-scripts");
@@ -284,6 +365,9 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
         timeout: 10000,
       });
       await expect(next.getByText("100%", { exact: true })).toHaveCount(0);
+      await expect(
+        next.getByRole("button", { name: "刷新预览" }),
+      ).toBeDisabled();
       await expect(next.getByRole("article")).toHaveCount(1);
       await expect(next.getByRole("log")).not.toContainText(delivery.scope);
       await expect(frame.locator("output")).toHaveText("合计 25");
@@ -371,6 +455,26 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     const independent = await verifyAndPublish(db, other, root);
     await expect(sum).toHaveText("合计 0", { timeout: 10000 });
     await expect(reopened.getByRole("log")).not.toContainText("增加按类别统计");
+    // Unlike a manual refresh, an unusable new release must be reported.
+    const oldInput = preview(reopened).locator("[name=name]");
+    await oldInput.fill("未保存的账目");
+    await reopened.getByRole("textbox").fill("调整记账页面");
+    await reopened.getByRole("textbox").press("Enter");
+    await expect(reopened.getByRole("progressbar")).toHaveAttribute(
+      "value",
+      "0",
+    );
+    const upgrade = await prepare(ledger, independent.sourcePath);
+    await failPreviewLoads(reopened);
+    await verifyAndPublish(db, upgrade, root);
+    await expect(reopened.getByText(/已恢复上一可用版本/).first()).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(oldInput).toHaveValue("未保存的账目");
+    await oldInput.fill("仍可编辑");
+    await expect(
+      reopened.getByRole("button", { name: "刷新预览" }),
+    ).toBeEnabled();
     const projects = reopened.getByRole("navigation", { name: "我的应用" });
     const selected = projects.locator('a[aria-current="page"]');
     const secondPath = "/workspace/" + other.projectId;

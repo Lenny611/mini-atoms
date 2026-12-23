@@ -20,6 +20,9 @@ test("工作台无可用项目时可以重试、刷新和返回首页", async ({
   await expect(retry).toBeVisible();
   await expect(preview).toBeVisible();
   await expect(preview.locator("iframe")).toHaveCount(0);
+  await expect(
+    preview.getByRole("button", { name: "刷新预览" }),
+  ).toBeDisabled();
   await expect(page.getByRole("textbox")).toBeDisabled();
   await page.screenshot({ path: "test-results/workspace.png" });
   const second = projectResponse();

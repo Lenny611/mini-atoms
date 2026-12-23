@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
 import { buildRequest, isRetryable, type ModelStage } from "../lib/deepseek";
 import { modelLimits } from "../lib/model-config";
+import { planFeedback } from "./plan-feedback";
 import { remainingInput, runAttempt } from "./attempt";
 import {
   MODEL_PROTOCOLS,
@@ -142,6 +143,8 @@ export async function callModel(
           "\n上次规划输出被截断。请精简任务和说明，保留核心交互，返回完整的 JSON 计划。";
       } else if (kind === "taskPlan" && error instanceof PlanLimitError) {
         feedback = `\n上次规划超限。${error.message}。保留核心交互，简化实现后重新提交完整计划。`;
+      } else if (kind === "taskPlan" && error instanceof ModelOutputError) {
+        feedback = "\n" + planFeedback(error);
       } else if (
         stage === "repair" &&
         error instanceof ModelOutputError &&

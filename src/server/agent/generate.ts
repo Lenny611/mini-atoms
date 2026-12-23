@@ -14,6 +14,8 @@ import {
   type TaskRunState,
 } from "./tool-loop";
 
+export class PlanningOutputError extends ModelOutputError {}
+
 export class EmptyTaskOutputError extends ModelOutputError {
   constructor() {
     super("未收到可用代码，本次生成已停止。", "EMPTY_OUTPUT");
@@ -34,7 +36,13 @@ export async function generateCandidate(
   await prepareCandidate(baseline ?? resolve("templates/react"), candidate);
   if (!(await updateProgress(db, jobId, "分析需求与规划任务", 20)))
     return false;
-  const delivery = await planTasks(db, input, prompt);
+  const delivery = await planTasks(db, input, prompt).catch(
+    (error: unknown) => {
+      if (error instanceof ModelOutputError)
+        throw new PlanningOutputError("规划未完成", error.code);
+      throw error;
+    },
+  );
   return (await generateTasks(db, input)) ? delivery : false;
 }
 

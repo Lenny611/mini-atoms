@@ -1,7 +1,11 @@
 import { resolve } from "node:path";
 import { verifyAndPublish } from "../agent/verify";
 import { VerificationError } from "../agent/build";
-import { EmptyTaskOutputError, generateCandidate } from "../agent/generate";
+import {
+  EmptyTaskOutputError,
+  generateCandidate,
+  PlanningOutputError,
+} from "../agent/generate";
 import { ModelOutputError } from "../agent/protocol";
 import { DeepSeekConfigError, DeepSeekRequestError } from "../lib/deepseek";
 import { BudgetExceededError } from "../services/usage.service";
@@ -120,6 +124,25 @@ function stopReason(error: unknown) {
   if (error instanceof DeepSeekConfigError)
     return "平台尚未配置生成服务，请联系管理员。";
   if (error instanceof VerificationError) return "应用未通过验证，请重试。";
+  if (error instanceof PlanningOutputError) {
+    switch (error.code) {
+      case "FILE_MISMATCH":
+        return "应用计划未通过文件校验，本次生成已停止。";
+      case "PLAN_LIMIT":
+        return "本次规划仍超出生成规模上限，生成已停止。";
+      case "INPUT_LIMIT":
+        return "规划所需的上下文超过输入上限，本次生成已停止。";
+      case "OUTPUT_TRUNCATED":
+        return "应用计划超过单次输出上限，本次生成已停止。";
+      case "EMPTY_OUTPUT":
+        return "未收到应用计划，本次生成已停止。";
+      case "INVALID_JSON":
+      case "INVALID_SCHEMA":
+        return "应用计划格式不符合要求，本次生成已停止。";
+      default:
+        return "应用规划未能完成，本次生成已停止。";
+    }
+  }
   if (error instanceof EmptyTaskOutputError) return error.message;
   if (error instanceof ModelOutputError && error.code === "EMPTY_OUTPUT")
     return "模型未返回可用内容，无法继续生成。";
@@ -129,8 +152,6 @@ function stopReason(error: unknown) {
     return "无法通过工具取得生成所需的信息。";
   if (error instanceof ModelOutputError && error.code === "REPAIR_FILE_LIMIT")
     return "修复所需的文件数超出本轮变更上限，请缩小需求后重试。";
-  if (error instanceof ModelOutputError && error.code === "PLAN_LIMIT")
-    return "本次规划仍超出生成规模上限，请分几次提交需求。";
   if (error instanceof ModelOutputError && error.code === "INPUT_LIMIT")
     return "本次任务所需的上下文超过输入上限，请缩小本次需求后重试。";
   if (error instanceof ModelOutputError && error.code === "OUTPUT_TRUNCATED")

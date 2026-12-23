@@ -383,7 +383,7 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
   }
 });
 
-test("R3 自动恢复耗尽或额度用完后，工作台保留可交互的原版本", async ({
+test("V3 规划纠正期间和 R3 恢复耗尽或额度用完后，工作台保留可交互的原版本", async ({
   page,
 }) => {
   test.setTimeout(90000);
@@ -414,17 +414,71 @@ test("R3 自动恢复耗尽或额度用完后，工作台保留可交互的原�
     );
     await expect(bar).toHaveAttribute("value", "100", { timeout: 12000 });
 
-    // Each call costs 100. The second edit runs out immediately after the
+    // Each call costs 100. The last edit runs out immediately after the
     // first empty output, so the worker must not issue a recovery request.
     process.env = {
       ...env,
       DEEPSEEK_API_KEY: "offline",
-      PROJECT_TOKEN_LIMIT: "500",
+      PROJECT_TOKEN_LIMIT: "800",
       MODEL_MAX_RETRIES: "2",
     };
     const example = MODEL_PROTOCOLS.taskPlan;
     const plan = example.slice(example.indexOf("{"));
     const frame = page.frameLocator('iframe[title="应用预览"]');
+    // Hold the second planning response while reloading the old preview.
+    const badPlan = plan.replace('"action":"modify"', '"action":"create"');
+    let attempts = 0;
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    globalThis.fetch = async () => {
+      if (++attempts === 2) await gate;
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { role: "assistant", content: badPlan },
+          },
+        ],
+        usage: { total_tokens: 100 },
+      });
+    };
+    await textbox.fill("给记账应用添加分类");
+    await textbox.press("Enter");
+    await expect(bar).toHaveAttribute("value", "0");
+    const processing = runNextJob(db, root);
+    try {
+      await expect.poll(() => attempts).toBe(2);
+      await expect(bar).toHaveAttribute("value", "20");
+      await page.reload();
+      await expect(bar).toHaveAttribute("value", "20");
+      await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+      await expect(page.locator("iframe")).toHaveAttribute(
+        "src",
+        `/preview/${job.projectId}/${first.id}/index.html`,
+      );
+      await frame.locator("[name=name]").fill("餐饮");
+      await frame.locator("[name=amount]").fill("5");
+      await frame.getByRole("button").click();
+      await expect(frame.locator("output")).toHaveText("合计 5");
+    } finally {
+      resume();
+      await processing;
+    }
+    expect(attempts).toBe(3);
+    await expect(page.getByText(/应用计划未通过文件校验/).first()).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(page.locator("body")).not.toContainText(
+      /src\/App|CREATE_EXISTING_FILE/,
+    );
+    expect(await db.job.count({ where })).toBe(2);
+    expect(await db.message.count({ where: { ...where, role: "user" } })).toBe(
+      2,
+    );
+    expect(await db.task.count({ where })).toBe(0);
+    expect(await db.version.count({ where })).toBe(1);
     for (const [index, reason] of [/未收到可用代码/, /额度已用完/].entries()) {
       await textbox.fill("增加行星浏览功能");
       await textbox.press("Enter");
@@ -456,9 +510,9 @@ test("R3 自动恢复耗尽或额度用完后，工作台保留可交互的原�
       await frame.locator("[name=name]").fill("交通");
       await frame.locator("[name=amount]").fill("1");
       await frame.getByRole("button").click();
-      await expect(frame.locator("output")).toHaveText("合计 " + (index + 1));
+      await expect(frame.locator("output")).toHaveText("合计 " + (index + 6));
       expect(await db.version.count({ where })).toBe(1);
-      expect(await db.job.count({ where })).toBe(index + 2);
+      expect(await db.job.count({ where })).toBe(index + 3);
     }
   } finally {
     process.env = env;

@@ -206,7 +206,11 @@ function missingReason({ targetType: type, path }: Details, name: string) {
 
 // One immutable view per task. Only the platform binds a directory and documents.
 // Model-supplied paths never reach a filesystem API.
-export function createReadTools(candidate: string, documents: Documents = {}) {
+export function createReadTools(
+  candidate: string,
+  documents: Documents = {},
+  pendingReads?: Set<string>,
+) {
   async function snapshot() {
     const files = new Map(Object.entries(await readToolSources(candidate)));
     for (const name of ["SPEC.md", "plan.json"] as const) {
@@ -277,7 +281,23 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
           const page = readRange(source, file, n, spans);
           return page.ok ? { ...page, ...metadata(target) } : page;
         });
-        if (result.ok) details.newInformation = observeRead(target, spans);
+        if (result.ok) {
+          details.newInformation = observeRead(target, spans);
+          // A range can end without a cursor even if it omits part of the file.
+          if (
+            pendingReads?.has(target) &&
+            source
+              .split(/\r?\n/)
+              .every((line, i) =>
+                coverage
+                  .get(JSON.stringify([target, i + 1]))
+                  ?.some(
+                    (span) => span.start === 0 && span.end === line.length,
+                  ),
+              )
+          )
+            pendingReads.delete(target);
+        }
         return result;
       }
       const query =

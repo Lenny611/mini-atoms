@@ -21,6 +21,11 @@ import {
 } from "./protocol";
 import { createReadTools, readTools } from "./read-tools";
 
+export function createTaskRunState() {
+  return { retries: 0, round: 0, recovered: false };
+}
+export type TaskRunState = ReturnType<typeof createTaskRunState>;
+
 type Scope = {
   projectId: string;
   jobId: string;
@@ -28,6 +33,8 @@ type Scope = {
   dataRoot?: string;
 };
 type Input = Scope & {
+  state?: TaskRunState;
+  requiredReads?: string[];
   stage?: "generate" | "modify" | "style";
   prompt: string;
   write?: (code: ModelOutput<"code">) => Promise<void>;
@@ -78,7 +85,11 @@ export class ToolConversation {
     this.turns.push({ messages, useful });
   }
 
-  request(correctOutput = false) {
+  get isStalled() {
+    return this.stalled >= STALL_LIMIT;
+  }
+
+  request(correctOutput = false, requireRead = false) {
     const remaining = TOOL_LIMIT - this.used;
     let instruction =
       "信息不足时使用只读工具查找必要文件，信息充分时立即交付。";
@@ -88,6 +99,9 @@ export class ToolConversation {
       instruction = "连续三轮未获得新信息，停止调用工具，仅交付代码 JSON。";
     else if (this.round >= 5 || (this.used > 0 && !this.round))
       instruction += `剩余 ${remaining} 次工具调用，同轮每项单独计数。`;
+    if (requireRead)
+      instruction +=
+        "恢复会话必须先用 read_file 读全 task.files 中所有 modify 目标，包括续页，再交付代码。";
     if (correctOutput)
       instruction +=
         "上次交付未通过校验。请按计划交付完整非空源码，不增加、重复或遗漏路径。";
@@ -212,8 +226,9 @@ export async function runPlannedTask(
   db: PrismaClient,
   scope: Scope,
   write?: Input["write"],
+  state?: TaskRunState,
 ) {
-  const { prompt, stage } = await taskContext(db, scope);
+  const { prompt, stage, task } = await taskContext(db, scope);
   return runToolTask(db, {
     projectId: scope.projectId,
     jobId: scope.jobId,
@@ -222,23 +237,37 @@ export async function runPlannedTask(
     prompt,
     stage,
     write,
+    state,
+    requiredReads: state?.recovered
+      ? task.files
+          .filter((file) => file.action === "modify")
+          .map((file) => file.path)
+      : [],
   });
 }
 
 export async function runToolTask(db: PrismaClient, input: Input) {
   const { projectId, jobId, prompt, dataRoot, documents } = input;
   const limits = modelLimits();
-  let recoveryStrategy: RecoveryStrategy = "initial";
+  const state = input.state ?? createTaskRunState();
+  const pendingReads = new Set(input.requiredReads);
+  let recoveryStrategy: RecoveryStrategy = state.recovered
+    ? "task_recovery"
+    : "initial";
 
   const session = new ToolConversation(prompt, await taskToolCount(db, input));
   let correctOutput = false;
   const calls: Trace[] = [];
   let tools: ReturnType<typeof createReadTools> | undefined;
-  let retries = 0;
   let attempt = 1;
-  let round = 0;
+  state.round++;
   for (;;) {
-    const request = session.request(correctOutput);
+    if (pendingReads.size > TOOL_LIMIT - session.used)
+      throw new ModelOutputError(
+        "剩余工具次数不足以读全待修改文件",
+        "TOOL_ERROR",
+      );
+    const request = session.request(correctOutput, pendingReads.size > 0);
     try {
       const code = await runAttempt(
         db,
@@ -248,7 +277,7 @@ export async function runToolTask(db: PrismaClient, input: Input) {
           recoveryStrategy,
           stage: input.stage ?? "generate",
           taskId: input.taskId,
-          round: round + 1,
+          round: state.round,
           attempt,
         },
         request,
@@ -263,6 +292,11 @@ export async function runToolTask(db: PrismaClient, input: Input) {
             );
             // Keep path validation in this attempt so a bad delivery is
             // diagnosed and retried without re-running completed tasks.
+            if (pendingReads.size)
+              throw new ModelOutputError(
+                "恢复会话尚未读全待修改文件",
+                "FILE_MISMATCH",
+              );
             await input.write?.(code);
             return code;
           }
@@ -283,6 +317,7 @@ export async function runToolTask(db: PrismaClient, input: Input) {
             tools = createReadTools(
               candidate,
               documents ?? (await taskDocuments(db, input)),
+              pendingReads,
             );
           }
           const result = await executeReadRound(
@@ -294,18 +329,26 @@ export async function runToolTask(db: PrismaClient, input: Input) {
             diagnostics,
           );
           session.append(result.messages, diagnostics);
+          if (input.state && session.isStalled)
+            throw new ModelOutputError("连续三轮未获得新信息", "TOOL_STALLED");
           calls.push(...result.trace);
         },
       );
       if (code) return { code, calls };
-      round++;
+      state.round++;
       recoveryStrategy = "initial";
       attempt = 1;
     } catch (error) {
-      if (error instanceof ModelOutputError && error.code === "TOOL_ERROR")
+      if (
+        error instanceof ModelOutputError &&
+        (error.code === "TOOL_ERROR" ||
+          (input.state &&
+            (error.code === "EMPTY_OUTPUT" || error.code === "TOOL_STALLED")))
+      )
         throw error;
-      const wait = retryDelayMs(error, retries++, limits.MODEL_MAX_RETRIES);
+      const wait = retryDelayMs(error, state.retries, limits.MODEL_MAX_RETRIES);
       if (wait === null) throw error;
+      state.retries++;
       recoveryStrategy =
         error instanceof ModelOutputError ? "output_retry" : "transport_retry";
       if (error instanceof ModelOutputError) correctOutput = true;

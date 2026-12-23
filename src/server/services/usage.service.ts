@@ -68,7 +68,12 @@ const category = z
   .regex(/^[a-zA-Z0-9_]{1,64}$/)
   .catch("UNKNOWN")
   .nullish();
-const strategy = z.enum(["initial", "transport_retry", "output_retry"]);
+const strategy = z.enum([
+  "initial",
+  "transport_retry",
+  "output_retry",
+  "task_recovery",
+]);
 export type RecoveryStrategy = z.infer<typeof strategy>;
 const diagnostic = z.object({
   taskId: z

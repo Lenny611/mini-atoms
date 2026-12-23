@@ -1,16 +1,29 @@
 import { resolve } from "node:path";
 import type { PrismaClient } from "@prisma/client";
+import { modelLimits } from "../lib/model-config";
+import { checkBudget } from "../services/usage.service";
 import { updateProgress } from "../services/job.service";
 import { claimNextTask, finishTask } from "../services/task.service";
 import { FilePlanError, prepareCandidate, writeChanges } from "./files";
 import { planTasks } from "./planning";
-import type { ModelOutput } from "./protocol";
+import { ModelOutputError, type ModelOutput } from "./protocol";
 import { createTaskCheckpoint, type Candidate } from "./task-checkpoint";
-import { runPlannedTask } from "./tool-loop";
+import {
+  createTaskRunState,
+  runPlannedTask,
+  type TaskRunState,
+} from "./tool-loop";
+
+export class EmptyTaskOutputError extends ModelOutputError {
+  constructor() {
+    super("未收到可用代码，本次生成已停止。", "EMPTY_OUTPUT");
+  }
+}
 
 type Deliver = (
   scope: Parameters<typeof runPlannedTask>[1],
   write: (code: ModelOutput<"code">) => Promise<void>,
+  state: TaskRunState,
 ) => Promise<unknown>;
 
 export async function generateCandidate(
@@ -28,7 +41,8 @@ export async function generateCandidate(
 export async function generateTasks(
   db: PrismaClient,
   { projectId, jobId, candidate, dataRoot }: Candidate,
-  deliver: Deliver = (scope, write) => runPlannedTask(db, scope, write),
+  deliver: Deliver = (scope, write, state) =>
+    runPlannedTask(db, scope, write, state),
 ) {
   const job = { projectId, jobId };
   const { plan, verify, restore } = await createTaskCheckpoint(db, {
@@ -53,27 +67,49 @@ export async function generateTasks(
       )
         throw new Error("任务已停止或进度失效");
 
-      let written: ModelOutput<"code"> | undefined;
-      try {
-        await deliver({ ...job, dataRoot, taskId: task.id }, async (code) => {
-          if (written) throw new Error("子任务重复交付");
-          await writeChanges(
-            candidate,
-            { summary: item.goal, files: item.files },
-            code,
+      const state = createTaskRunState();
+      // Recovery stays inside the claimed task. Never re-enter planning or claim it twice.
+      for (;;) {
+        let written: ModelOutput<"code"> | undefined;
+        try {
+          await deliver(
+            { ...job, dataRoot, taskId: task.id },
+            async (code) => {
+              if (written) throw new Error("子任务重复交付");
+              await writeChanges(
+                candidate,
+                { summary: item.goal, files: item.files },
+                code,
+              );
+              written = structuredClone(code);
+            },
+            state,
           );
-          written = structuredClone(code);
-        });
-        if (!written) throw new FilePlanError("子任务未提交代码");
-        await verify(index, written);
-      } catch (error) {
-        await restore(index);
-        throw error;
+          if (!written) throw new FilePlanError("子任务未提交代码");
+          await verify(index, written);
+          break;
+        } catch (error) {
+          // R2 verifies that this running task is still the first unfinished item.
+          await restore(index);
+          if (
+            !(error instanceof ModelOutputError) ||
+            (error.code !== "EMPTY_OUTPUT" && error.code !== "TOOL_STALLED") ||
+            state.recovered
+          )
+            throw error;
+          const limits = modelLimits();
+          await checkBudget(db, job, limits.PROJECT_TOKEN_LIMIT);
+          if (state.retries >= limits.MODEL_MAX_RETRIES) throw error;
+          state.recovered = true;
+          state.retries++;
+        }
       }
       if (!(await finishTask(db, job, task.id, "completed")))
         throw new Error("子任务状态已失效");
     } catch (error) {
       await finishTask(db, job, task.id, "failed");
+      if (error instanceof ModelOutputError && error.code === "EMPTY_OUTPUT")
+        throw new EmptyTaskOutputError();
       throw error;
     }
   }

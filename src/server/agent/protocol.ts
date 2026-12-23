@@ -98,6 +98,7 @@ export type ModelOutputErrorCode =
   | "INVALID_SCHEMA"
   | "FILE_MISMATCH"
   | "INPUT_LIMIT"
+  | "TOOL_STALLED"
   | "TOOL_ERROR"
   | "INVALID_OUTPUT";
 

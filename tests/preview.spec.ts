@@ -5,6 +5,11 @@ import { writeFile, readFile } from "node:fs/promises";
 import { createDatabase } from "../src/server/lib/prisma";
 import { projectFiles } from "../src/server/lib/project-files";
 import { claimNextJob } from "../src/server/services/job.service";
+import {
+  ModelOutputError,
+  MODEL_PROTOCOLS,
+} from "../src/server/agent/protocol";
+import { runNextJob } from "../src/server/workers/generation";
 import { generateTasks } from "../src/server/agent/generate";
 import { persistPlan } from "../src/server/agent/planning";
 import { prepareCandidate, readSources } from "../src/server/agent/files";
@@ -27,7 +32,7 @@ export default function App(){
   </form>
 }`;
 
-test("B6/G4/C4 分任务生成、单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
+test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、存储隔离和挂载失败恢复", async ({
   page,
   context,
   request,
@@ -184,10 +189,12 @@ test("B6/G4/C4 分任务生成、单端口表单、版本升级、存储隔离�
     const where = { projectId: task.projectId };
     // Supply only the source delivery. Production code handles claim, checks,
     // candidate writes, task transitions, progress and final publication.
+    const attempts: string[] = [];
     const generated = await generateTasks(
       db,
       scope,
-      async ({ taskId }, write) => {
+      async ({ taskId }, write, state) => {
+        attempts.push(taskId);
         if (taskId === "T1") {
           await expect(bar).toHaveAttribute("value", "40", { timeout: 10000 });
           await expect(p.getByText("正在生成 1/2")).toBeVisible();
@@ -206,6 +213,7 @@ test("B6/G4/C4 分任务生成、单端口表单、版本升级、存储隔离�
           return;
         }
         expect(taskId).toBe("T2");
+        if (!state.recovered) throw new ModelOutputError("空", "EMPTY_OUTPUT");
         await next.goto(path);
         await expect(progress).toHaveAttribute("value", "55");
         await expect(next.getByText("正在生成 2/2")).toBeVisible();
@@ -241,6 +249,7 @@ test("B6/G4/C4 分任务生成、单端口表单、版本升级、存储隔离�
         });
       },
     );
+    expect(attempts).toEqual(["T1", "T2", "T2"]);
     expect(generated).toBe(true);
     await expect(progress).toHaveAttribute("value", "70");
     // Hold only the next preview navigation so we can inspect the mount boundary.
@@ -370,6 +379,90 @@ test("B6/G4/C4 分任务生成、单端口表单、版本升级、存储隔离�
     await expect(reopened.getByText("应用生成后将在这里显示")).toBeVisible();
     await expect(reopened.getByRole("progressbar")).toHaveCount(0);
   } finally {
+    await db.$disconnect();
+  }
+});
+
+test("R3 自动恢复耗尽或额度用完后，工作台保留可交互的原版本", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const root = dirname(fileURLToPath(process.env.DATABASE_URL!));
+  const db = createDatabase();
+  const bar = page.getByRole("progressbar");
+  const textbox = page.getByRole("textbox");
+  const env = process.env;
+  const fetch = globalThis.fetch;
+  try {
+    await page.goto("/");
+    await textbox.fill("做一个记账应用");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(bar).toHaveAttribute("value", "0");
+    const job = await claimNextJob(db);
+    if (!job) throw new Error("缺少待执行任务");
+    const where = { projectId: job.projectId };
+    const candidate = await projectFiles(root).candidateDirectory(
+      job.projectId,
+      job.id,
+    );
+    await prepareCandidate(resolve("templates/react"), candidate);
+    await writeFile(join(candidate, "src/App.tsx"), ledger);
+    const first = await verifyAndPublish(
+      db,
+      { ...where, jobId: job.id, candidate },
+      root,
+    );
+    await expect(bar).toHaveAttribute("value", "100", { timeout: 12000 });
+
+    // Each call costs 100. The second edit runs out immediately after the
+    // first empty output, so the worker must not issue a recovery request.
+    process.env = {
+      ...env,
+      DEEPSEEK_API_KEY: "offline",
+      PROJECT_TOKEN_LIMIT: "500",
+      MODEL_MAX_RETRIES: "2",
+    };
+    const example = MODEL_PROTOCOLS.taskPlan;
+    const plan = example.slice(example.indexOf("{"));
+    const frame = page.frameLocator('iframe[title="应用预览"]');
+    for (const [index, reason] of [/未收到可用代码/, /额度已用完/].entries()) {
+      await textbox.fill("增加行星浏览功能");
+      await textbox.press("Enter");
+      await expect(bar).toHaveAttribute("value", "0");
+      let calls = 0;
+      globalThis.fetch = async () =>
+        Response.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: ++calls === 1 ? plan : " ",
+              },
+            },
+          ],
+          usage: { total_tokens: 100 },
+        });
+      expect(await runNextJob(db, root)).toBe(true);
+      expect(calls).toBe(index === 0 ? 3 : 2);
+      await expect(page.getByText(reason).first()).toBeVisible({
+        timeout: 10000,
+      });
+      await page.reload();
+      await expect(page.locator("iframe")).toHaveAttribute(
+        "src",
+        `/preview/${job.projectId}/${first.id}/index.html`,
+      );
+      await frame.locator("[name=name]").fill("交通");
+      await frame.locator("[name=amount]").fill("1");
+      await frame.getByRole("button").click();
+      await expect(frame.locator("output")).toHaveText("合计 " + (index + 1));
+      expect(await db.version.count({ where })).toBe(1);
+      expect(await db.job.count({ where })).toBe(index + 2);
+    }
+  } finally {
+    process.env = env;
+    globalThis.fetch = fetch;
     await db.$disconnect();
   }
 });

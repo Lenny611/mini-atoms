@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { verifyAndPublish } from "../agent/verify";
 import { VerificationError } from "../agent/build";
-import { generateCandidate } from "../agent/generate";
+import { EmptyTaskOutputError, generateCandidate } from "../agent/generate";
 import { ModelOutputError } from "../agent/protocol";
 import { DeepSeekConfigError, DeepSeekRequestError } from "../lib/deepseek";
 import { BudgetExceededError } from "../services/usage.service";
@@ -120,6 +120,13 @@ function stopReason(error: unknown) {
   if (error instanceof DeepSeekConfigError)
     return "平台尚未配置生成服务，请联系管理员。";
   if (error instanceof VerificationError) return "应用未通过验证，请重试。";
+  if (error instanceof EmptyTaskOutputError) return error.message;
+  if (error instanceof ModelOutputError && error.code === "EMPTY_OUTPUT")
+    return "模型未返回可用内容，无法继续生成。";
+  if (error instanceof ModelOutputError && error.code === "TOOL_STALLED")
+    return "连续读取未获得新信息，无法继续生成。";
+  if (error instanceof ModelOutputError && error.code === "TOOL_ERROR")
+    return "无法通过工具取得生成所需的信息。";
   if (error instanceof ModelOutputError && error.code === "REPAIR_FILE_LIMIT")
     return "修复所需的文件数超出本轮变更上限，请缩小需求后重试。";
   if (error instanceof ModelOutputError && error.code === "PLAN_LIMIT")
@@ -128,7 +135,6 @@ function stopReason(error: unknown) {
     return "本次任务所需的上下文超过输入上限，请缩小本次需求后重试。";
   if (error instanceof ModelOutputError && error.code === "OUTPUT_TRUNCATED")
     return "生成内容超过单次输出上限，请缩小本次需求后重试。";
-  if (error instanceof ModelOutputError)
-    return "生成结果未通过文件校验，请稍后重试。";
+  if (error instanceof ModelOutputError) return "生成结果未通过文件校验。";
   return "无法处理应用源码，请检查本地存储或服务配置。";
 }

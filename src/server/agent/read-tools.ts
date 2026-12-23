@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { ToolDiagnostic } from "../services/usage.service";
-import { readSources, safeDiagnosticPath, targetType } from "./files";
+import {
+  isReadOnlyTemplate,
+  readToolSources,
+  safeDiagnosticPath,
+  targetType,
+} from "./files";
 
 type Documents = Partial<Record<"SPEC.md" | "plan.json", string>>;
 const path = z.string().min(1).max(4096);
@@ -24,10 +29,12 @@ const schemas = {
   }),
 };
 const descriptions = {
-  list_files: "列出项目相对目录一层的文件和目录，默认根目录。",
-  read_file: "按相对路径读取源码或文档，startLine、endLine 从 1 开始，含首尾。",
+  list_files:
+    "列出项目相对目录一层的文件和目录，默认根目录。readOnly 标记只读文件。",
+  read_file:
+    "按相对路径读取源码或文档，startLine、endLine 从 1 开始，含首尾。package.json 只提供 dependencies 摘要。",
   search_files:
-    "在相对目录下递归搜索字面关键词 query，区分大小写，默认从根目录搜索。",
+    "在相对目录下递归搜索字面关键词 query，区分大小写，默认从根目录搜索。仅搜索可读内容。",
 };
 
 export const readTools = Object.entries(schemas).map(([name, schema]) => {
@@ -105,6 +112,14 @@ function readRange(
   return { ...page(offset), content };
 }
 
+function metadata(path: string) {
+  if (path === "package.json")
+    return { readOnly: true, summary: "dependencies" };
+  if (isReadOnlyTemplate(path) || targetType(path) === "document")
+    return { readOnly: true };
+  return {};
+}
+
 function browse(
   files: Map<string, string>,
   args: z.infer<typeof schemas.list_files>,
@@ -134,7 +149,7 @@ function browse(
     if (offset && offset >= entries.size) return fail("INVALID_CURSOR");
     const items = [...entries]
       .slice(offset, offset + limit)
-      .map(([path, type]) => ({ path, type }));
+      .map(([path, type]) => ({ path, type, ...metadata(path) }));
     return {
       ...page(entries.size > offset + limit ? offset + limit : undefined),
       entries: items,
@@ -150,6 +165,7 @@ function browse(
         return { ...page(offset + matches.length), matches };
       matches.push({
         path,
+        ...metadata(path),
         line: index + 1,
         snippet: text.slice(Math.max(0, at - 40), at + query.length + 60),
       });
@@ -179,9 +195,10 @@ type Details = Pick<
   "targetType" | "path" | "failureReason" | "paginated" | "newInformation"
 >;
 
-function missingReason(type: Details["targetType"], name: string) {
+function missingReason({ targetType: type, path }: Details, name: string) {
   if (type === "invalid") return "INVALID_PATH";
-  if (type === "template") return "TEMPLATE_HIDDEN";
+  if (type === "template")
+    return path && isReadOnlyTemplate(path) ? "UNKNOWN" : "TEMPLATE_HIDDEN";
   if (name !== "read_file") return "NO_VISIBLE_ENTRIES";
   if (type === "file" || type === "document") return "FILE_MISSING";
   return "UNKNOWN";
@@ -191,7 +208,7 @@ function missingReason(type: Details["targetType"], name: string) {
 // Model-supplied paths never reach a filesystem API.
 export function createReadTools(candidate: string, documents: Documents = {}) {
   async function snapshot() {
-    const files = new Map(Object.entries(await readSources(candidate)));
+    const files = new Map(Object.entries(await readToolSources(candidate)));
     for (const name of ["SPEC.md", "plan.json"] as const) {
       const value = documents[name];
       if (typeof value === "string") files.set(name, value);
@@ -256,9 +273,10 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
         const source = files.get(target);
         if (source === undefined) return fail("NOT_FOUND");
         const spans: Span[] = [];
-        const result = fitPage(12000, maxChars, (n) =>
-          readRange(source, file, n, spans),
-        );
+        const result = fitPage(12000, maxChars, (n) => {
+          const page = readRange(source, file, n, spans);
+          return page.ok ? { ...page, ...metadata(target) } : page;
+        });
         if (result.ok) details.newInformation = observeRead(target, spans);
         return result;
       }
@@ -294,7 +312,7 @@ export function createReadTools(candidate: string, documents: Documents = {}) {
     if (!result.ok) {
       details.failureReason =
         result.error === "NOT_FOUND"
-          ? missingReason(details.targetType, name)
+          ? missingReason(details, name)
           : result.error;
       return result;
     }

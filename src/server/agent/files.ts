@@ -8,6 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import {
   checkPlanLimits,
   ModelOutputError,
@@ -21,15 +22,22 @@ export class FilePlanError extends ModelOutputError {
   }
 }
 
-const fixed = new Set([
+const readableTemplate = new Set([
   "package.json",
+  "src/main.tsx",
+  "src/storage.ts",
+  "src/base.css",
+]);
+export function isReadOnlyTemplate(path: string) {
+  return readableTemplate.has(path);
+}
+
+const fixed = new Set([
+  ...readableTemplate,
   "package-lock.json",
   "index.html",
   "vite.config.ts",
   "tsconfig.json",
-  "src/main.tsx",
-  "src/storage.ts",
-  "src/base.css",
 ]);
 const excluded = new Set(["node_modules", "dist", "coverage", "cache"]);
 const businessDir = /^src\/(components|hooks|utils)(\/[\p{L}\p{N}_-]+)*$/u;
@@ -124,16 +132,53 @@ export async function prepareCandidate(
   }
 }
 
-export async function readSources(
+// The fixed template uses numeric ranges. Never expose registry URLs or local paths.
+const manifest = z.object({
+  dependencies: z.record(
+    z.string().regex(/^(@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i),
+    z.string().regex(/^[~^]?\d+(?:\.\d+){0,2}$/),
+  ),
+});
+
+async function snapshotSources(
   candidateDir: string,
+  includeTemplate: boolean,
   selected?: ReadonlySet<string>,
-): Promise<Record<string, string>> {
+) {
   const sources: Record<string, string> = {};
   for (const path of await inventory(candidateDir)) {
-    if (writable(path) && (!selected || selected.has(path)))
+    if (writable(path) && (!selected || selected.has(path))) {
       sources[path] = await readFile(join(candidateDir, path), "utf8");
+    } else if (includeTemplate && isReadOnlyTemplate(path)) {
+      // Filter before the snapshot is shared by listing, reading and searching.
+      try {
+        const text = await readFile(join(candidateDir, path), "utf8");
+        if (path === "package.json") {
+          const summary = manifest.safeParse(JSON.parse(text));
+          if (summary.success)
+            sources[path] = JSON.stringify(summary.data, null, 2);
+        } else if (text.trim()) sources[path] = text;
+      } catch (error) {
+        if (
+          !(error instanceof SyntaxError) &&
+          (error as NodeJS.ErrnoException).code !== "ENOENT"
+        )
+          throw error;
+      }
+    }
   }
   return sources;
+}
+
+export function readSources(
+  candidateDir: string,
+  selected?: ReadonlySet<string>,
+) {
+  return snapshotSources(candidateDir, false, selected);
+}
+
+export function readToolSources(candidateDir: string) {
+  return snapshotSources(candidateDir, true);
 }
 
 export function validatePlan(

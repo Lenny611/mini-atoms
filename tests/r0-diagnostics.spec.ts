@@ -42,7 +42,7 @@ test("R0 五轮八次读取后仍可调用工具，记录三次空正文和原�
         call("1", "list_files", { path: "src/hooks" }),
         call("2", "list_files", { path: "../private-dir" }),
       ],
-      [read("3", "src/utils/books.ts"), read("4", "src/storage.ts")],
+      [read("3", "src/utils/books.ts"), read("4", "package-lock.json")],
       [
         read("7", "SPEC.md"),
         call("6", "search_files", { query: "private-query" }),
@@ -125,7 +125,7 @@ test("R0 五轮八次读取后仍可调用工具，记录三次空正文和原�
       },
       {
         targetType: "template",
-        path: "src/storage.ts",
+        path: "package-lock.json",
         failureReason: "TEMPLATE_HIDDEN",
       },
       { targetType: "document", newInformation: true, paginated: false },

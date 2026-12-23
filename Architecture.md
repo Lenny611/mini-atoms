@@ -42,6 +42,8 @@ Next.js 工作台 ──提交需求──▶ Route Handlers ──▶ TypeScrip
 
 [决策 019](docs/decisions/019-task-recovery.md)已确定每个子任务最多调用工具 15 次，由 Agent 在原 Job 内自动恢复。无法安全继续时说明停止原因，保留原版。下文描述当前实现，变更见[实施计划](docs/plans/006-task-recovery.md)。
 
+[决策 020](docs/decisions/020-template-read-access.md)已在 R1a 接入。列目录、读取和搜索共享当前候选工程的同一份只读快照，包含存储模块、入口、基础样式和仅保留 dependencies 的依赖摘要。模板正文仅按需返回。业务源码索引与写入校验保持原范围。
+
 ### 模型调用与生成策略
 
 [决策 017](docs/decisions/017-generation-complexity.md)已确定由规划阶段简化范围、平台校验规模、生成与修复阶段遵守本轮范围。[C1](docs/plans/005-generation-complexity.md) 已在规划结果中增加 delivery。planTasks 保存原格式的 SPEC 和任务后单独返回本轮说明。C2 在解析响应和写入前校验同一份规划协议。每轮最多 5 个任务、8 个不同变更文件。超限记录 PLAN_LIMIT，只反馈超限项的数量和上限，复用规划请求的重试预算。C3 将同一上限用于修复。

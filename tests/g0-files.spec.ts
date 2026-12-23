@@ -15,7 +15,7 @@ test.afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test("G0.1 目录与字面搜索分页仅限业务源码和当前任务文档", async () => {
+test("G0.1 目录与字面搜索分页仅限可见源码和当前任务文档", async () => {
   const names = Array.from(
     { length: 101 },
     (_, i) => `src/components/Part${i}.tsx`,
@@ -26,7 +26,7 @@ test("G0.1 目录与字面搜索分页仅限业务源码和当前任务文档", 
       "// hello\nexport const value = '[x]';",
     );
   await writeFile(join(candidate, ".env"), "[x]");
-  await writeFile(join(candidate, "src/main.tsx"), "[x]");
+  await writeFile(join(candidate, "vite.config.ts"), "[x]");
   await mkdir(join(candidate, "dist"));
   await writeFile(join(candidate, "dist/index.js"), "[x]");
   const run = createReadTools(candidate, {
@@ -37,8 +37,8 @@ test("G0.1 目录与字面搜索分页仅限业务源码和当前任务文档", 
     ok: true,
     truncated: false,
     entries: [
-      { path: "SPEC.md", type: "file" },
-      { path: "plan.json", type: "file" },
+      { path: "SPEC.md", type: "file", readOnly: true },
+      { path: "plan.json", type: "file", readOnly: true },
       { path: "src", type: "directory" },
     ],
   });
@@ -123,7 +123,7 @@ test("G0.1 拒绝未知工具、非法参数、越界与链接，不泄露主机
     "src/../../app",
     ".env",
     "node_modules",
-    "src/main.tsx",
+    "vite.config.ts",
     "dist",
     "src\\App.tsx",
   ]) {

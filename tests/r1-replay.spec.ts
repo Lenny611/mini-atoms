@@ -73,7 +73,7 @@ for (const scenario of ["直接交付", "继续读取", "停滞", "无需工具"
         scenario === "无需工具"
           ? []
           : scenario === "停滞"
-            ? Array.from({ length: 3 }, () => [read("src/storage.ts")])
+            ? Array.from({ length: 3 }, () => [read("package-lock.json")])
             : scenario === "继续读取"
               ? [...shelf, [list, list], [list, list, list]]
               : shelf;
@@ -122,7 +122,44 @@ for (const scenario of ["直接交付", "继续读取", "停滞", "无需工具"
         ...rounds.map((r, i) => (i === 6 ? 1 : r.length)),
         null,
       ]);
+      // Only the model that requested a file should receive its contents.
+      const templateContent =
+        /mini-atoms:storage:snapshot|mini-atoms:ready|100dvh|\^19\.2\.0/;
+      expect(JSON.stringify(requests[0])).not.toMatch(templateContent);
+      expect(JSON.stringify(logs)).not.toMatch(templateContent);
       if (scenario === "直接交付" || scenario === "继续读取") {
+        const toolResult = (id: string) => {
+          const message = requests[5].messages.find(
+            (m) => m.tool_call_id === id,
+          );
+          if (!message) throw new Error("缺少工具结果 " + id);
+          return JSON.parse(message.content);
+        };
+        expect(toolResult("0-4")).toMatchObject({
+          ok: true,
+          content: expect.stringContaining("export const storage"),
+        });
+        const manifest = toolResult("2-1");
+        expect(manifest).toMatchObject({
+          ok: true,
+          content: expect.stringContaining("lucide-react"),
+        });
+        expect(manifest.content).not.toMatch(
+          /scripts|devDependencies|prisma|next/,
+        );
+        for (const [row, path] of [
+          [0, "src/storage.ts"],
+          [2, "package.json"],
+        ] as const)
+          expect(logs[row].tools).toContainEqual(
+            expect.objectContaining({
+              path,
+              targetType: "template",
+              executed: true,
+              newInformation: true,
+              errorCode: null,
+            }),
+          );
         expect(requests[5].tools).toBeDefined();
         expect(requests[5].messages[0].content).toContain("剩余 3 次");
         expect(logs[4].tools).toMatchObject([

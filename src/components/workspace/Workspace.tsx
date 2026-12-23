@@ -75,7 +75,7 @@ export function Workspace({ projectId }: { projectId: string }) {
         : undefined);
 
   return (
-    <main className="grid h-dvh grid-cols-[clamp(320px,27vw,480px)_minmax(0,1fr)] overflow-hidden bg-[#f7f7f8] max-sm:grid-cols-1 max-sm:grid-rows-2">
+    <main className="grid min-h-0 flex-1 grid-cols-[clamp(300px,27vw,380px)_minmax(0,1fr)] overflow-hidden bg-rail max-sm:grid-cols-1 max-sm:grid-rows-2">
       <ChatPanel
         name={app?.name}
         messages={

@@ -10,7 +10,11 @@ test("工作台无可用项目时可以重试、刷新和返回首页", async ({
     page.waitForResponse((r) => r.url().endsWith(path), { timeout: 10000 });
   const initial = projectResponse();
   await page.goto("/workspace/unknown");
-  expect((await initial).status()).toBe(404);
+  const response = await initial;
+  expect(response.status()).toBe(404);
+  // A fresh browser must use the same guest for the sidebar and workspace.
+  const cookie = await response.request().headerValue("cookie");
+  expect(cookie?.includes("mini-atoms-guest=")).toBe(true);
   const retry = page.getByRole("button", { name: /重试/ });
   const preview = page.getByRole("region", { name: "应用预览" });
   await expect(retry).toBeVisible();

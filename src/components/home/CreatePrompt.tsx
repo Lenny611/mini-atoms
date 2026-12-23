@@ -28,7 +28,6 @@ export function CreatePrompt() {
     onSuccess: ({ projectId }) => {
       void client.invalidateQueries({
         queryKey: projectsQuery.queryKey,
-        refetchType: "none",
       });
       router.push(`/workspace/${encodeURIComponent(projectId)}`);
     },

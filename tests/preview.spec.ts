@@ -343,6 +343,22 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     const independent = await verifyAndPublish(db, other, root);
     await expect(sum).toHaveText("合计 0", { timeout: 10000 });
     await expect(reopened.getByRole("log")).not.toContainText("增加按类别统计");
+    const projects = reopened.getByRole("navigation", { name: "我的应用" });
+    const selected = projects.locator('a[aria-current="page"]');
+    const secondPath = "/workspace/" + other.projectId;
+    await expect(selected).toHaveAttribute("href", secondPath);
+    await reopened.getByRole("textbox").fill("第二个项目的草稿");
+    await projects.locator(`a[href="${path}"]`).click();
+    await expect(selected).toHaveAttribute("href", path);
+    await expect(reopened.getByRole("textbox")).toHaveValue("");
+    await expect(sum).toHaveText("合计 26");
+    await checkDelivery(reopened);
+    await reopened.goBack();
+    await expect(selected).toHaveAttribute("href", secondPath);
+    await expect(sum).toHaveText("合计 0");
+    await reopened.goForward();
+    await expect(selected).toHaveAttribute("href", path);
+    await expect(sum).toHaveText("合计 26");
     // Simulate damage after publication, never replace a healthy iframe with it.
     const html2 = await readFile(join(second.distPath, "index.html"), "utf8");
     const entry = html2.match(/src="\.\/(assets\/[^"]+\.js)"/)![1];

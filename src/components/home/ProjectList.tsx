@@ -1,23 +1,29 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { AppWindow, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { projectsQuery } from "@/lib/projects";
 
-export function ProjectList() {
-  const { data, isPending, isPaused, isFetching, refetch } =
-    useQuery(projectsQuery);
+export function ProjectList({
+  projects,
+  selected,
+  onNavigate,
+}: {
+  projects: UseQueryResult<{ id: string; name: string }[]>;
+  selected?: string;
+  onNavigate: () => void;
+}) {
+  const { data, isPending, isPaused, isFetching, refetch } = projects;
   if (isPaused && !data)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="px-2 py-1 text-sm text-muted-foreground">
         网络已断开，联网后将重新加载
       </p>
     );
   if (isPending)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="px-2 py-1 text-sm text-muted-foreground">
         正在加载应用…
       </p>
     );
@@ -38,16 +44,19 @@ export function ProjectList() {
       </div>
     );
   if (!data.length)
-    return <p className="text-sm text-muted-foreground">暂无应用</p>;
+    return <p className="px-2 py-1 text-sm text-muted-foreground">暂无应用</p>;
   return (
     <ul className="space-y-1">
       {data.map(({ id, name }) => (
         <li key={id}>
           <Link
             href={`/workspace/${encodeURIComponent(id)}`}
-            className="flex items-center gap-3 rounded-lg py-3 hover:bg-accent focus-visible:outline-primary"
+            title={name}
+            aria-current={selected === id ? "page" : undefined}
+            onNavigate={onNavigate}
+            className="flex min-h-10 items-center gap-2.5 rounded-lg px-2 py-2 text-sm text-[#49516a] hover:bg-accent focus-visible:-outline-offset-2 aria-[current=page]:bg-[#e9edff] aria-[current=page]:font-semibold aria-[current=page]:text-primary"
           >
-            <AppWindow className="size-5 shrink-0" aria-hidden />
+            <AppWindow className="size-[18px] shrink-0" aria-hidden />
             <span className="truncate">{name}</span>
           </Link>
         </li>

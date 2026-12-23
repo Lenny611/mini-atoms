@@ -1,3 +1,4 @@
+import type { QueryFunctionContext } from "@tanstack/react-query";
 import { z } from "zod";
 import {
   apiError,
@@ -76,12 +77,18 @@ export function createProject(prompt: string) {
 export function workspaceQuery(projectId: string) {
   return {
     queryKey: ["workspace", projectId],
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      request(
+    queryFn: async ({ client, signal }: QueryFunctionContext) => {
+      // A direct workspace visit mounts both queries. Let the list establish
+      // the guest cookie first, but don't block access if the list failed.
+      if (!client.getQueryState(projectsQuery.queryKey)?.error) {
+        await client.ensureQueryData(projectsQuery).catch(() => undefined);
+      }
+      return request(
         projectDetails.refine((project) => project.id === projectId),
         { signal },
         `/api/projects/${encodeURIComponent(projectId)}`,
-      ),
+      );
+    },
     retry: false,
   };
 }

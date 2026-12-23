@@ -19,14 +19,17 @@ for (const [width, height] of [
     await page.goto("/");
     await expect(page.getByText("游客")).toBeVisible();
     await expect(page.getByText("暂无应用")).toBeVisible();
-    const form = page.locator("form");
+    const form = page.getByRole("main").locator("form");
     const box = await form.boundingBox();
+    const main = await page.getByRole("main").boundingBox();
     const sidebar = await page.getByRole("complementary").boundingBox();
-    if (!box || !sidebar) throw new Error("首页输入框或侧栏不可见");
+    if (!box || !sidebar || !main) throw new Error("首页输入框或侧栏不可见");
     expect(
       Math.abs(box.x + box.width / 2 - (width + sidebar.width) / 2),
     ).toBeLessThan(2);
-    expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(2);
+    expect(
+      Math.abs(box.y + box.height / 2 - (main.y + main.height / 2)),
+    ).toBeLessThan(2);
     await checkViewport();
 
     await page.goto("/workspace/unknown");
@@ -38,12 +41,39 @@ for (const [width, height] of [
     const prompt = await form.boundingBox();
     if (!panel || !prompt) throw new Error("工作台预览区或输入框不可见");
     expect(panel.x).toBeGreaterThan(prompt.x + prompt.width);
-    expect(panel.width).toBeGreaterThan(width * 0.65);
+    expect(panel.width).toBeGreaterThanOrEqual(600);
+    expect(panel.width).toBeGreaterThan((width - sidebar.width) * 0.6);
     expect(height - prompt.y - prompt.height).toBeLessThan(32);
     await checkViewport();
     await back.focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/");
     expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1024]) {
+  test(`U1 窄屏导航、帮助和键盘焦点 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    const menu = page.getByRole("button", { name: "打开导航" });
+    const list = page.getByRole("navigation", { name: "我的应用" });
+    await expect(list).toBeHidden();
+    await menu.click();
+    await expect(list.getByText("暂无应用")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(menu).toBeFocused();
+    const help = page.getByRole("button", { name: "使用帮助" });
+    await help.click();
+    const dialog = page.getByRole("dialog", { name: "使用帮助" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(help).toBeFocused();
+    await expect(page.getByRole("textbox")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
   });
 }

@@ -1,3 +1,4 @@
+import { AppShell } from "@/components/shared/AppShell";
 import { Providers } from "./providers";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
@@ -9,7 +10,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN">
       <body>
-        <Providers>{children}</Providers>
+        <Providers>
+          <AppShell>{children}</AppShell>
+        </Providers>
       </body>
     </html>
   );

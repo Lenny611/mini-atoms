@@ -103,6 +103,9 @@ test("U3 工作台窄屏上下排列，平板并排，版本记录可键盘关�
   await page.getByRole("button", { name: "开始创建" }).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("value", "0");
   const history = page.getByRole("button", { name: "版本记录" });
+  const title = page.getByRole("heading", { level: 1 });
+  const name = "创建个人任务清单".repeat(3);
+  await expect(title).toHaveText(name);
   await history.click();
   const dialog = page.getByRole("dialog", { name: "版本记录" });
   await expect(dialog).toContainText("暂无版本");
@@ -113,8 +116,22 @@ test("U3 工作台窄屏上下排列，平板并排，版本记录可键盘关�
     [390, 844],
     [390, 510],
     [1024, 768],
+    [1440, 900],
   ]) {
     await page.setViewportSize({ width, height });
+    await expect(history).toBeInViewport({ ratio: 1 });
+    await expect(title).toBeInViewport({ ratio: 1 });
+    const menu = page.getByRole("button", { name: "打开导航" });
+    if (width < 1152) await menu.click();
+    const selected = page
+      .getByRole("navigation", { name: "我的应用" })
+      .getByRole("link", { name });
+    await expect(selected).toHaveAttribute("aria-current", "page");
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    if (width < 1152) {
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
+    }
     const preview = page.getByRole("region", { name: "应用预览" });
     const send = page.getByRole("button", { name: "发送", exact: true });
     await expect(send).toBeInViewport({ ratio: 1 });

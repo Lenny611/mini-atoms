@@ -57,11 +57,24 @@ async function checkPreviewToolbar(page: Page) {
   };
   page.on("request", record);
   await field.fill("未提交的备注");
-  await mobile.click();
+  await mobile.focus();
+  await page.keyboard.press("Enter");
   await expect(mobile).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => frame.evaluate((el) => el.clientWidth)).toBe(390);
-  await expect(field).toHaveValue("未提交的备注");
-  await desktop.click();
+  for (const width of [1024, 390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expect(frame).toBeInViewport({ ratio: 1 });
+    const previewWidth = await frame.evaluate((el) => el.clientWidth);
+    if (width === 390) {
+      expect(previewWidth).toBeLessThan(390);
+      expect(previewWidth).toBeGreaterThan(350);
+    } else expect(previewWidth).toBe(390);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+    await expect(field).toHaveValue("未提交的备注");
+  }
+  await desktop.focus();
+  await page.keyboard.press("Space");
   await expect(desktop).toHaveAttribute("aria-pressed", "true");
   await expect
     .poll(() => frame.evaluate((el) => el.clientWidth))

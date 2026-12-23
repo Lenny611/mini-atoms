@@ -95,7 +95,7 @@ test("B2.1–B2.3 游客首次创建后可刷新、从首页重开，其他游�
   }
 });
 
-for (const width of [390, 1440]) {
+for (const width of [390, 1024, 1440]) {
   test(`U2 示例仅填入需求，替换前保护草稿 ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     let submissions = 0;
@@ -110,6 +110,9 @@ for (const width of [390, 1440]) {
     const study = page.getByRole("button", { name: /学习计划/ });
     await expect(input).toBeInViewport({ ratio: 1 });
     await expect(study).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
     if (width === 390) {
       const first = await todo.boundingBox();
       const last = await study.boundingBox();

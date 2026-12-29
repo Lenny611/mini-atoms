@@ -11,7 +11,7 @@
 
 ## 修改边界
 
-- `src/app/` 承载页面和 Route Handlers，`src/server/` 负责服务、Agent 和 Worker。生成应用使用独立的 [React 模板](templates/react/)，不要把平台依赖自动带入模板。
+- `src/app/` 承载页面和 Route Handlers，`src/server/` 负责服务、Agent 和 Worker。[React 模板](templates/react/)与 [Vue 3 模板](templates/vue/)独立安装和构建，保持存储与挂载协议一致。不要把平台依赖自动带入模板。公开生成范围见 [F1 计划](docs/plans/011-multi-framework.md)。
 - 遵守[生成与恢复原则](docs/decisions/004-generation-isolation.md)。刷新或关页不取消任务，重开不重复提交。修改以已发布源码和追加需求为依据。候选验证期间保留原版，新预览就绪后才切换。自动恢复时只展示进度，停止后才说明原因。
 - 保持[单端口预览](docs/decisions/009-single-port-preview.md)。将生成源码和模型输出视为不可信输入，保留路径、模板、构建环境和 iframe 限制。模型密钥只从服务端环境读取，不进入浏览器、提示词、生成文件、日志或提交。
 - API 校验游客与项目归属，版本和任务须属于当前项目。平台数据与浏览器业务数据分开，工作台按项目代理存储。数据库结构变化须提交增量迁移，并在隔离库验证旧数据兼容性。

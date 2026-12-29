@@ -21,7 +21,9 @@ flowchart LR
 
 工作台与 API 位于同一个 Next.js 工程。生成应用使用独立的 [React + TypeScript 模板](templates/react/)，由 Vite 构建为前端资源。每个应用都在浏览器中运行，无需单独的后端或监听端口。
 
-项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。旧项目和当前公开创建的项目均为 `react`。Worker 领取任务后读取所属项目的配置，追加需求不会重新选择框架。当前仅 React 可进入生成流程，预留的 `vue3` 和无效配置会在调用模型前停止。详见 [F1 计划](docs/plans/011-multi-framework.md)。
+项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。旧项目和当前公开创建的项目均为 `react`。Worker 领取任务后读取所属项目的配置，追加需求不会重新选择框架。当前仅 React 可进入生成流程，`vue3` 和无效配置会在调用模型前停止。
+
+[Vue 3 模板](templates/vue/)目前仅用于独立构建和协议测试。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
 
 ## 请求与任务生命周期
 

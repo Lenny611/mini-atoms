@@ -23,6 +23,7 @@
 nvm install
 npm ci
 npm ci --prefix templates/react
+npm ci --prefix templates/vue
 npm run db:generate
 npm run db:migrate
 ./mini-atoms.sh start
@@ -35,11 +36,27 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F1.2 独立模板验证
+
+平台、[React 模板](../templates/react/)和 [Vue 3 模板](../templates/vue/)各自维护依赖与锁文件。完整后端测试需要安装两套模板的开发依赖。当前公开生成流程仍只使用 React，单独运行平台可以暂时跳过 Vue 模板安装。
+
+在仓库根目录运行以下命令，分别检查模板的类型和生产构建，再用浏览器验证存储与挂载协议。
+
+```sh
+npm run typecheck --prefix templates/react
+npm run build --prefix templates/react
+npm run typecheck --prefix templates/vue
+npm run build --prefix templates/vue
+npm run test:backend -- --grep F1.2
+```
+
+浏览器测试无需启动平台或真实模型。模板入口等待父窗口发送项目存储快照，直接打开构建产物无法完成该握手。
+
 ## F1.1 项目框架字段
 
 升级前等待活动任务结束并停止 Web 和 Worker。备份数据库与项目目录，执行 `npm run db:generate` 和 `npm run db:migrate`，再按部署方式重新构建并启动两个进程。旧项目自动沿用 React，无需改写历史版本。请勿让新版 Worker 连接尚未迁移的库。
 
-使用 `npm run test:backend -- f1-` 在临时库中检查框架识别、迁移与任务归属。此阶段公开入口仍只创建 React 项目，Vue 3 开放进度见 [F1 计划](plans/011-multi-framework.md)。
+使用 `npm run test:backend -- f1-framework` 在临时库中检查框架识别、迁移与任务归属。此阶段公开入口仍只创建 React 项目，Vue 3 开放进度见 [F1 计划](plans/011-multi-framework.md)。
 
 ## G2 子任务持久化
 

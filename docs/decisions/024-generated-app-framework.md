@@ -1,6 +1,6 @@
 # 024 · 生成应用从仅支持 React 扩展到 React 与 Vue 3
 
-**状态**　已采纳方案 A，[F1](../plans/011-multi-framework.md) 分阶段实施中。当前仅提供 React 模板。
+**状态**　已采纳方案 A，[F1](../plans/011-multi-framework.md) 分阶段实施中。Vue 3 模板可独立构建，公开生成流程仍只使用 React。
 
 ## 背景
 

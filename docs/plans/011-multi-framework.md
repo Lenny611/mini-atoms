@@ -1,6 +1,6 @@
 # 011 · F1 生成应用支持 React 与 Vue 3
 
-**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1 已完成，F1.2–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
+**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1、F1.2 已完成，F1.3–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
 
 ## 交付目标
 
@@ -40,9 +40,14 @@
 
 ### F1.2 · 最小 Vue 3 模板
 
-- [ ] 与 [React 模板](../../templates/react/)并列新增 `templates/vue/`，独立安装并锁定 Vue 3、TypeScript、Vite、Vue 插件、vue-tsc 和样式依赖。首版业务代码只引入 Vue 与本地允许的模块。
-- [ ] 固定 `src/main.ts`，先初始化存储，再加载 `src/App.vue`。沿用存储接口、基础样式、挂载节点与 ready/error 消息。挂载失败不能发送就绪消息。
-- [ ] **验收**　两套模板分别执行 `npm ci`、`npm run typecheck`、`npm run build`，使用对应的 `--prefix`。通过浏览器测试确认能挂载、读写和重载，启动异常发送错误信号。无需调用模型。
+- [x] 与 [React 模板](../../templates/react/)并列新增 [Vue 3 模板](../../templates/vue/)，独立安装并锁定 Vue 3、TypeScript、Vite、Vue 插件、vue-tsc 和样式依赖。首版业务代码只引入 Vue 与本地允许的模块。
+- [x] 固定 `src/main.ts`，先初始化存储，再加载 `src/App.vue`。沿用存储接口、基础样式、挂载节点与 ready/error 消息。挂载失败不能发送就绪消息。
+- [x] **验收**　两套模板分别执行 `npm ci`、`npm run typecheck`、`npm run build`，使用对应的 `--prefix`。通过浏览器测试确认能挂载、读写和重载，启动异常发送错误信号。无需调用模型。
+
+**F1.2 验收记录**　两套模板在各自的干净临时目录执行 `npm ci`、`npm run typecheck`、`npm run build`，均通过。[Vue 锁文件](../../templates/vue/package-lock.json)使用 Vue 3.5.48、Vite 8.4.6、@vitejs/plugin-vue 6.1.2 和 vue-tsc 3.4.5。临时副本的 App.vue 注入类型错误后，vue-tsc 报 TS2322，恢复后通过。
+
+- [浏览器专项测试](../../tests/f1-templates.spec.ts) 2/2 通过。在受限 iframe 中，两套模板均读取初始值 7，点击写入 8，重载后仍显示 8。Vue 的 onMounted 抛出异常时只上报错误，未发送就绪信号。
+- `npm run check`、`npm run build` 通过。本机 Chrome 下 `npm run test:backend` 128/128 通过。测试使用临时组件和父窗口模拟存储快照，未调用真实模型，尚未接入 Vue 生成与工作台发布流程。
 
 ### F1.3 · 候选文件、工具和检查点
 

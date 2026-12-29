@@ -8,7 +8,7 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "out/**",
-    "templates/react/dist/**",
+    "templates/*/dist/**",
     "coverage/**",
     "data/**",
     "next-env.d.ts",

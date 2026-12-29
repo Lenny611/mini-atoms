@@ -1,3 +1,4 @@
+import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
 import type { RecoveryStrategy } from "../services/usage.service";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
@@ -7,6 +8,7 @@ import { planFeedback } from "./plan-feedback";
 import { remainingInput, runAttempt } from "./attempt";
 import {
   MODEL_PROTOCOLS,
+  taskPlanProtocol,
   ModelOutputError,
   PlanLimitError,
   parseModelOutput,
@@ -30,6 +32,7 @@ type PlanCall = ModelCall & {
 type TaskPlanCall = ModelCall & {
   stage: "plan";
   protocol: "taskPlan";
+  framework?: FrameworkConfig;
   validate: (plan: ModelOutput<"taskPlan">) => void;
 };
 
@@ -74,7 +77,12 @@ export async function callModel(
 ) {
   const { projectId, jobId, stage, prompt } = call;
   const kind = call.stage === "plan" ? (call.protocol ?? "plan") : "code";
-  const system = MODEL_PROTOCOLS[kind];
+  const framework =
+    call.stage === "plan" && call.protocol === "taskPlan"
+      ? (call.framework ?? FRAMEWORKS.react)
+      : FRAMEWORKS.react;
+  const system =
+    kind === "taskPlan" ? taskPlanProtocol(framework) : MODEL_PROTOCOLS[kind];
   const limits = modelLimits();
   let recoveryStrategy: RecoveryStrategy = "initial";
   let feedback = "";
@@ -144,7 +152,7 @@ export async function callModel(
       } else if (kind === "taskPlan" && error instanceof PlanLimitError) {
         feedback = `\n上次规划超限。${error.message}。保留核心交互，简化实现后重新提交完整计划。`;
       } else if (kind === "taskPlan" && error instanceof ModelOutputError) {
-        feedback = "\n" + planFeedback(error);
+        feedback = "\n" + planFeedback(error, framework);
       } else if (
         stage === "repair" &&
         error instanceof ModelOutputError &&

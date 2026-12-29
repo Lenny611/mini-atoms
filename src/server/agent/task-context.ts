@@ -54,7 +54,7 @@ export async function taskContext(
   if (task.dependencies.some((path) => !Object.hasOwn(sources, path)))
     throw new Error("当前任务依赖尚未交付");
   return {
-    prompt: taskPrompt(spec, task, sourceIndex(sources)),
+    prompt: taskPrompt(spec, task, sourceIndex(sources), framework),
     task,
     framework,
     stage: codeStage(plan, job.baseVersionId !== null),

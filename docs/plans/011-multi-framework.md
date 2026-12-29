@@ -1,6 +1,6 @@
 # 011 · F1 生成应用支持 React 与 Vue 3
 
-**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1–F1.3 已完成，F1.4–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
+**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1–F1.4 已完成，F1.5–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
 
 ## 交付目标
 
@@ -65,9 +65,16 @@
 
 ### F1.4 · 规划、分项生成与纠正
 
-- [ ] 统一适配[提示词](../../src/server/agent/prompts.ts)、[协议示例](../../src/server/agent/protocol.ts)、规划反馈、任务上下文及工具循环。只提供当前框架的规则、依赖和入口。保持现有 JSON 结构、任务数、文件数、工具次数和项目额度。
-- [ ] Vue 首建必须修改 `src/App.vue`，使用 `<script setup lang="ts">` 与 `<template>`，样式统一写入 `src/styles.css`。追加修改可只改子组件。错误提示和会话重建沿用同一框架。
-- [ ] **验收**　离线输入两组计划和多任务交付。Vue 计划误写 App.tsx 时给出 App.vue 纠正提示，反向同验。复查合法计划、只改组件、工具恢复、重复计费防护和预算耗尽路径。
+- [x] 统一适配[提示词](../../src/server/agent/prompts.ts)、[协议示例](../../src/server/agent/protocol.ts)、规划反馈、任务上下文及工具循环。只提供当前框架的规则、依赖和入口。保持现有 JSON 结构、任务数、文件数、工具次数和项目额度。
+- [x] Vue 首建必须修改 `src/App.vue`，使用 `<script setup lang="ts">` 与 `<template>`，样式统一写入 `src/styles.css`。追加修改可只改子组件。错误提示和会话重建沿用同一框架。
+- [x] **验收**　离线输入两组计划和多任务交付。Vue 计划误写 App.tsx 时给出 App.vue 纠正提示，反向同验。复查合法计划、只改组件、工具恢复、重复计费防护和预算耗尽路径。
+
+**F1.4 专项验收**　运行 `npm run test:backend -- f1-generation`，[React 与 Vue 3 两组离线测试](../../tests/f1-generation.spec.ts)均通过。用临时库和预设响应检查 SDK 请求，未调用真实模型。
+
+- 首次规划故意指定另一框架的入口。初版测试复现 Vue 示例仍为 App.tsx、React 纠正提示未指出入口的问题。改造后，系统示例与重试反馈均使用当前项目入口。Vue 提示要求 `<script setup lang="ts">`、`<template>` 和独立样式文件。
+- T2 在读取入口后收到空正文，重建会话时保留剩余 14 次工具调用额度，重新读取文件。再次交付错误入口时整批拒绝，纠正后成功写入。T1 只执行一次。基于临时快照追加需求时仅修改子组件，入口内容不变。
+- 每个框架分别模拟 11 次请求，每次 10 Token，产生 11 条用量记录，含 3 次工具调用。额度耗尽后拒绝新任务。测试中的临时构建产物仅用于建立修改基线，Vue 实际构建和工作台验收留待 F1.5、F1.6。
+- `npm run check`、`npm run build:worker`、`npm run build` 通过。本机 Chrome 下 `npm run test:backend` 136/136、`npm run test:worker` 4/4 通过。工作台联调使用 React。
 
 ### F1.5 · 构建、浏览器验证与自动修复
 

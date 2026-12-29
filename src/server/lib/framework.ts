@@ -4,6 +4,7 @@ const reactFiles = ["ts", "tsx", "css"] as const;
 
 export const FRAMEWORKS = {
   react: {
+    name: "React",
     template: "templates/react",
     main: "src/main.tsx",
     app: "src/App.tsx",
@@ -24,6 +25,7 @@ export const FRAMEWORKS = {
     typecheck: "tsc",
   },
   vue3: {
+    name: "Vue 3",
     template: "templates/vue",
     main: "src/main.ts",
     app: "src/App.vue",

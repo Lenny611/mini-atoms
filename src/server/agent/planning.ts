@@ -99,7 +99,14 @@ export async function planTasks(
     jobId: scope.jobId,
     stage: "plan",
     protocol: "taskPlan",
-    prompt: taskPlanPrompt(prompt, index, isModification, previousSpec),
+    framework,
+    prompt: taskPlanPrompt(
+      prompt,
+      index,
+      isModification,
+      previousSpec,
+      framework,
+    ),
     validate: (result) =>
       validateTaskPlan(result, index, isModification, framework),
   });

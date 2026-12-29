@@ -23,7 +23,7 @@ flowchart LR
 
 项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。旧项目和当前公开创建的项目均为 `react`。Worker 领取任务后读取所属项目的配置，追加需求不会重新选择框架。当前仅 React 可进入生成流程，`vue3` 和无效配置会在调用模型前停止。
 
-[Vue 3 模板](templates/vue/)已用于独立构建、预览协议与候选文件测试。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
+[Vue 3 模板](templates/vue/)已用于独立构建、预览协议和离线分项生成测试。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
 
 ## 请求与任务生命周期
 
@@ -64,6 +64,8 @@ flowchart LR
 [文件规则](src/server/agent/files.ts)、[只读工具](src/server/agent/read-tools.ts)和检查点按项目框架限定可访问路径。Vue 允许修改 `src/App.vue`、`src/styles.css`、`src/components/` 下的 Vue 组件及 `src/composables/`、`src/utils/` 下的 TypeScript 文件。入口、存储和基础样式只读，依赖仅展示摘要。恢复前重新核对框架与版本基线。
 
 [源码索引](src/server/agent/source-index.ts)用 Vue 单文件组件解析器和 TypeScript 提取导入、参数与事件。索引不执行组件代码，也不沿导入路径读取文件。单个文件的摘要最多 1,500 字符，无法完整提取时提示子任务按需读取源码。
+
+[规划与生成提示词](src/server/agent/prompts.ts)、[规划协议示例](src/server/agent/protocol.ts)和[自动纠正提示](src/server/agent/plan-feedback.ts)使用项目对应的入口和文件规则。首次生成必须修改该框架的应用入口，追加需求可以只修改子组件。工具会话重建时重新读取项目框架，沿用原有工具次数和项目额度。Vue 组件格式目前由提示词约定，构建验证仍只接入 React。
 
 ### 额度与恢复
 

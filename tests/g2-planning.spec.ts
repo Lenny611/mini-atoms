@@ -170,6 +170,7 @@ test("G2 独立读取任务、前序文件和私有说明，未交付不能发�
     const later = await acceptPrompt(db, guest, "修改颜色", job.projectId);
     await claimNextJob(db);
     expect(await planningBase(db, { ...later, dataRoot })).toEqual({
+      framework: expect.objectContaining({ app: "src/App.tsx" }),
       isModification: true,
       previousSpec: first["SPEC.md"],
     });

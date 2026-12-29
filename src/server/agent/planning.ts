@@ -1,3 +1,4 @@
+import { requireFramework } from "../lib/framework";
 import type { PrismaClient } from "@prisma/client";
 import { projectFiles } from "../lib/project-files";
 import { listTasks, saveTasks } from "../services/task.service";
@@ -21,7 +22,7 @@ export async function planningBase(db: PrismaClient, scope: Scope) {
   const { baseVersion, project } = await db.job.findUniqueOrThrow({
     where: { id: jobId, projectId, status: "running" },
     select: {
-      project: { select: { publishedVersionId: true } },
+      project: { select: { publishedVersionId: true, framework: true } },
       baseVersion: {
         select: {
           id: true,
@@ -42,7 +43,11 @@ export async function planningBase(db: PrismaClient, scope: Scope) {
   const previousSpec = baseVersion?.job._count.tasks
     ? await readJobSpec({ projectId, jobId: baseVersion.jobId, dataRoot })
     : undefined;
-  return { isModification: !!baseVersion, previousSpec };
+  return {
+    isModification: !!baseVersion,
+    previousSpec,
+    framework: requireFramework(project.framework),
+  };
 }
 
 export async function persistPlan(
@@ -52,11 +57,16 @@ export async function persistPlan(
   sourceIndex: Record<string, string>,
 ) {
   const { projectId, jobId, dataRoot } = scope;
-  const { baseVersionId } = await db.job.findUniqueOrThrow({
+  const { baseVersionId, project } = await db.job.findUniqueOrThrow({
     where: { id: jobId, projectId, status: "running" },
-    select: { baseVersionId: true },
+    select: { baseVersionId: true, project: { select: { framework: true } } },
   });
-  validateTaskPlan(plan, sourceIndex, baseVersionId !== null);
+  validateTaskPlan(
+    plan,
+    sourceIndex,
+    baseVersionId !== null,
+    requireFramework(project.framework),
+  );
   const rollback = await projectFiles(dataRoot).createSpec(
     projectId,
     jobId,
@@ -75,19 +85,23 @@ export async function planTasks(
   scope: Scope,
   prompt: string,
 ) {
-  const { isModification, previousSpec } = await planningBase(db, scope);
+  const { isModification, previousSpec, framework } = await planningBase(
+    db,
+    scope,
+  );
   const candidate = await projectFiles(scope.dataRoot).candidateDirectory(
     scope.projectId,
     scope.jobId,
   );
-  const index = sourceIndex(await readSources(candidate));
+  const index = sourceIndex(await readSources(candidate, undefined, framework));
   const plan = await callModel(db, {
     projectId: scope.projectId,
     jobId: scope.jobId,
     stage: "plan",
     protocol: "taskPlan",
     prompt: taskPlanPrompt(prompt, index, isModification, previousSpec),
-    validate: (result) => validateTaskPlan(result, index, isModification),
+    validate: (result) =>
+      validateTaskPlan(result, index, isModification, framework),
   });
   await persistPlan(db, scope, plan, index);
   return plan.delivery;

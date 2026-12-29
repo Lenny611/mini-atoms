@@ -23,7 +23,7 @@ flowchart LR
 
 项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。旧项目和当前公开创建的项目均为 `react`。Worker 领取任务后读取所属项目的配置，追加需求不会重新选择框架。当前仅 React 可进入生成流程，`vue3` 和无效配置会在调用模型前停止。
 
-[Vue 3 模板](templates/vue/)目前仅用于独立构建和协议测试。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
+[Vue 3 模板](templates/vue/)已用于独立构建、预览协议与候选文件测试。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
 
 ## 请求与任务生命周期
 
@@ -58,6 +58,12 @@ flowchart LR
 2. **规划并校验。** [规划器](src/server/agent/planning.ts)根据用户需求、源码接口摘要和可用的上版 SPEC 生成交付说明、应用规格和任务列表。校验结构、规模、文件操作及依赖顺序，全部通过后才保存 SPEC 和任务。每轮最多 5 项任务，含修复最多变更 8 个不同文件。
 3. **逐项生成。** [执行器](src/server/agent/generate.ts)从数据库领取首个未完成项，为它创建独立会话。模型先获得本轮规格、任务和相关接口摘要，再按需列目录、读文件或搜索。只读快照包含候选业务源码、允许读取的模板内容、`SPEC.md` 和按任务表生成的 `plan.json`。
 4. **核对交付。** 每项提交计划内变更文件的完整内容。漏交、多交或空文件会被拒绝。写入后通过[检查点](src/server/agent/task-checkpoint.ts)复核源码、计划、前序成果和版本基线。只有其他源码仍与预期一致时，才允许还原当前项的部分写入。
+
+### 候选文件与组件接口
+
+[文件规则](src/server/agent/files.ts)、[只读工具](src/server/agent/read-tools.ts)和检查点按项目框架限定可访问路径。Vue 允许修改 `src/App.vue`、`src/styles.css`、`src/components/` 下的 Vue 组件及 `src/composables/`、`src/utils/` 下的 TypeScript 文件。入口、存储和基础样式只读，依赖仅展示摘要。恢复前重新核对框架与版本基线。
+
+[源码索引](src/server/agent/source-index.ts)用 Vue 单文件组件解析器和 TypeScript 提取导入、参数与事件。索引不执行组件代码，也不沿导入路径读取文件。单个文件的摘要最多 1,500 字符，无法完整提取时提示子任务按需读取源码。
 
 ### 额度与恢复
 

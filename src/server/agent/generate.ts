@@ -1,4 +1,4 @@
-import type { FRAMEWORKS } from "../lib/framework";
+import type { FrameworkConfig } from "../lib/framework";
 import { resolve } from "node:path";
 import type { PrismaClient } from "@prisma/client";
 import { modelLimits } from "../lib/model-config";
@@ -32,7 +32,7 @@ type Deliver = (
 export async function generateCandidate(
   db: PrismaClient,
   input: Candidate & {
-    framework: typeof FRAMEWORKS.react;
+    framework: FrameworkConfig;
     prompt: string;
     baseline?: string;
   },
@@ -41,6 +41,7 @@ export async function generateCandidate(
   await prepareCandidate(
     baseline ?? resolve(input.framework.template),
     candidate,
+    input.framework,
   );
   if (!(await updateProgress(db, jobId, "分析需求与规划任务", 20)))
     return false;
@@ -61,7 +62,7 @@ export async function generateTasks(
     runPlannedTask(db, scope, write, state),
 ) {
   const job = { projectId, jobId };
-  const { plan, verify, restore } = await createTaskCheckpoint(db, {
+  const { plan, verify, restore, framework } = await createTaskCheckpoint(db, {
     ...job,
     candidate,
     dataRoot,
@@ -96,6 +97,7 @@ export async function generateTasks(
                 candidate,
                 { summary: item.goal, files: item.files },
                 code,
+                framework,
               );
               written = structuredClone(code);
             },

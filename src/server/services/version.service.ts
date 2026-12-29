@@ -1,3 +1,4 @@
+import { requireFramework } from "../lib/framework";
 import { randomUUID } from "node:crypto";
 import { cp, lstat, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -51,16 +52,21 @@ export async function publishVersion(
 ) {
   const job = await db.job.findUniqueOrThrow({
     where: { id: jobId, status: "running" },
-    select: { projectId: true, baseVersionId: true },
+    select: {
+      projectId: true,
+      baseVersionId: true,
+      project: { select: { framework: true } },
+    },
   });
   const { projectId, baseVersionId } = job;
+  const framework = requireFramework(job.project.framework);
   const files = projectFiles(dataRoot);
   const candidate = await files.candidateDirectory(projectId, jobId);
   const id = randomUUID();
   const sourcePath = await files.versionDirectory(projectId, id);
   const distPath = join(sourcePath, "dist");
   try {
-    await prepareCandidate(candidate, sourcePath);
+    await prepareCandidate(candidate, sourcePath, framework);
     await copyBuild(join(candidate, "dist"), distPath);
     return await db.$transaction(async (tx) => {
       await tx.job.update({
@@ -83,7 +89,11 @@ export async function publishVersion(
       });
       // A rollback while this task was working invalidates the candidate.
       await tx.project.update({
-        where: { id: projectId, publishedVersionId: baseVersionId },
+        where: {
+          id: projectId,
+          publishedVersionId: baseVersionId,
+          framework: job.project.framework,
+        },
         data: {
           publishedVersionId: id,
           messages: {

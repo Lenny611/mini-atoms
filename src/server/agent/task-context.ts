@@ -1,3 +1,4 @@
+import { requireFramework } from "../lib/framework";
 import type { PrismaClient } from "@prisma/client";
 import { projectFiles } from "../lib/project-files";
 import { readSources, validatePlan } from "./files";
@@ -30,9 +31,15 @@ export async function taskContext(
       acceptance: true,
       files: true,
       dependencies: true,
-      job: { select: { baseVersionId: true } },
+      job: {
+        select: {
+          baseVersionId: true,
+          project: { select: { framework: true } },
+        },
+      },
     },
   });
+  const framework = requireFramework(job.project.framework);
   const task = taskSchema.parse({ id: taskId, ...details });
   const storage = projectFiles(dataRoot);
   const spec = await readJobSpec({ projectId, jobId, dataRoot });
@@ -41,14 +48,15 @@ export async function taskContext(
     ...task.dependencies,
     ...task.files.map((file) => file.path),
   ]);
-  const sources = await readSources(candidate, selected);
+  const sources = await readSources(candidate, selected, framework);
   const plan = { summary: task.goal, files: task.files };
-  validatePlan(plan, sources);
+  validatePlan(plan, sources, framework);
   if (task.dependencies.some((path) => !Object.hasOwn(sources, path)))
     throw new Error("当前任务依赖尚未交付");
   return {
     prompt: taskPrompt(spec, task, sourceIndex(sources)),
     task,
+    framework,
     stage: codeStage(plan, job.baseVersionId !== null),
   };
 }

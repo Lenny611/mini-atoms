@@ -1,6 +1,6 @@
 # 011 · F1 生成应用支持 React 与 Vue 3
 
-**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1、F1.2 已完成，F1.3–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
+**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1–F1.3 已完成，F1.4–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
 
 ## 交付目标
 
@@ -51,10 +51,17 @@
 
 ### F1.3 · 候选文件、工具和检查点
 
-- [ ] 修改[文件规则](../../src/server/agent/files.ts)、[只读工具](../../src/server/agent/read-tools.ts)和[任务检查点](../../src/server/agent/task-checkpoint.ts)。首次使用对应模板，修改复制当前发布快照，恢复时按同一框架复核基线。
-- [ ] Vue 可写 `src/App.vue`、`src/styles.css`，以及 `src/components/` 的 Vue 组件和 `src/composables/`、`src/utils/` 的 TypeScript 文件。入口、存储、基础样式和依赖摘要按[决策 020](../decisions/020-template-read-access.md)只读，配置与锁文件隐藏。React 保持原规则。
-- [ ] [源码摘要](../../src/server/agent/source-index.ts)使用 Vue 单文件组件解析器提取脚本、依赖和组件接口，复用现有 TypeScript 分析。无法可靠提取时标明需读原文，禁止捏造接口。
-- [ ] **验收**　两套候选分别测试列目录、搜索、读写、跨框架文件拒绝、路径越界和模板保护。第二项任务中断后只恢复该项，前序成果不变。Vue 组件的 props 和事件可被后续任务查到。
+- [x] 修改[文件规则](../../src/server/agent/files.ts)、[只读工具](../../src/server/agent/read-tools.ts)和[任务检查点](../../src/server/agent/task-checkpoint.ts)。首次使用对应模板，修改复制当前发布快照，恢复时按同一框架复核基线。
+- [x] Vue 可写 `src/App.vue`、`src/styles.css`，以及 `src/components/` 的 Vue 组件和 `src/composables/`、`src/utils/` 的 TypeScript 文件。入口、存储、基础样式和依赖摘要按[决策 020](../decisions/020-template-read-access.md)只读，配置与锁文件隐藏。React 保持原规则。
+- [x] [源码摘要](../../src/server/agent/source-index.ts)使用 Vue 单文件组件解析器提取脚本、依赖和组件接口，复用现有 TypeScript 分析。无法可靠提取时标明需读原文，禁止捏造接口。
+- [x] **验收**　两套候选分别测试列目录、搜索、读写、跨框架文件拒绝、路径越界和模板保护。第二项任务中断后只恢复该项，前序成果不变。Vue 组件的 props 和事件可被后续任务查到。
+
+**F1.3 验收记录**　`npm run test:backend -- --grep F1.3` 6/6 通过。测试显式设置项目框架，使用临时项目、数据库和离线交付结果，未调用真实模型。
+
+- [文件、工具与恢复](../../tests/f1-files.spec.ts)覆盖两套模板的可读、可写与隐藏文件。包含跨框架或越界路径的写入整批拒绝。Vue 书架的 T2 从上下文获得 T1 的 `bookTitle` 参数与 `removeBook` 事件。模拟 T2 部分写入后中断，仅恢复 T2，调用顺序为 T1、T2、T2。基于已发布快照修改卡片时，原版源码保持不变。
+- [组件摘要](../../tests/f1-index.spec.ts)覆盖继承类型、导入与事件，排除组件实现、注释和默认值。使用与模板一致的 `@vue/compiler-sfc` 3.5.48 解析单文件组件，沿用 TypeScript 语法树与每文件 1,500 字符上限。动态声明仅列出可确定的键，并提示按需读取源码。
+- `npm run check`、`npm run build`、`npm run build:worker` 通过。本机 Chrome 下 `npm run test:backend` 134/134、`npm run test:worker` 4/4、`npm run test:e2e` 18/18 通过。工作台回归使用 React。
+- 快照测试使用临时构建产物验证文件复制。Vue 提示词、实际构建验证和公开创建仍分别由 F1.4、F1.5、F1.6 交付。
 
 ### F1.4 · 规划、分项生成与纠正
 

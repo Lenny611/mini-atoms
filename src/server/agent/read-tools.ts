@@ -1,3 +1,4 @@
+import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
 import { z } from "zod";
 import type { ToolDiagnostic } from "../services/usage.service";
 import {
@@ -112,10 +113,13 @@ function readRange(
   return { ...page(offset), content };
 }
 
-function metadata(path: string) {
+function metadata(path: string, framework: FrameworkConfig) {
   if (path === "package.json")
     return { readOnly: true, summary: "dependencies" };
-  if (isReadOnlyTemplate(path) || targetType(path) === "document")
+  if (
+    isReadOnlyTemplate(path, framework) ||
+    targetType(path, framework) === "document"
+  )
     return { readOnly: true };
   return {};
 }
@@ -124,6 +128,7 @@ function browse(
   files: Map<string, string>,
   args: z.infer<typeof schemas.list_files>,
   limit: number,
+  framework: FrameworkConfig,
   query?: string,
 ) {
   const dir = args.path ?? ".";
@@ -149,7 +154,7 @@ function browse(
     if (offset && offset >= entries.size) return fail("INVALID_CURSOR");
     const items = [...entries]
       .slice(offset, offset + limit)
-      .map(([path, type]) => ({ path, type, ...metadata(path) }));
+      .map(([path, type]) => ({ path, type, ...metadata(path, framework) }));
     return {
       ...page(entries.size > offset + limit ? offset + limit : undefined),
       entries: items,
@@ -165,7 +170,7 @@ function browse(
         return { ...page(offset + matches.length), matches };
       matches.push({
         path,
-        ...metadata(path),
+        ...metadata(path, framework),
         line: index + 1,
         snippet: text.slice(Math.max(0, at - 40), at + query.length + 60),
       });
@@ -195,10 +200,16 @@ type Details = Pick<
   "targetType" | "path" | "failureReason" | "paginated" | "newInformation"
 >;
 
-function missingReason({ targetType: type, path }: Details, name: string) {
+function missingReason(
+  { targetType: type, path }: Details,
+  name: string,
+  framework: FrameworkConfig,
+) {
   if (type === "invalid") return "INVALID_PATH";
   if (type === "template")
-    return path && isReadOnlyTemplate(path) ? "UNKNOWN" : "TEMPLATE_HIDDEN";
+    return path && isReadOnlyTemplate(path, framework)
+      ? "UNKNOWN"
+      : "TEMPLATE_HIDDEN";
   if (name !== "read_file") return "NO_VISIBLE_ENTRIES";
   if (type === "file" || type === "document") return "FILE_MISSING";
   return "UNKNOWN";
@@ -210,9 +221,12 @@ export function createReadTools(
   candidate: string,
   documents: Documents = {},
   pendingReads?: Set<string>,
+  framework: FrameworkConfig = FRAMEWORKS.react,
 ) {
   async function snapshot() {
-    const files = new Map(Object.entries(await readToolSources(candidate)));
+    const files = new Map(
+      Object.entries(await readToolSources(candidate, framework)),
+    );
     for (const name of ["SPEC.md", "plan.json"] as const) {
       const value = documents[name];
       if (typeof value === "string") files.set(name, value);
@@ -267,8 +281,9 @@ export function createReadTools(
         : rawPath.replace(/^\.\//, "");
     const target =
       name === "read_file" ? relative : relative.replace(/\/$/, "");
-    details.targetType = targetType(target);
-    details.path = safeDiagnosticPath(target);
+    details.targetType = targetType(target, framework);
+    details.path =
+      details.targetType === "unknown" ? undefined : safeDiagnosticPath(target);
     details.paginated = !!input.cursor;
     try {
       const files = await (current ??= snapshot());
@@ -279,7 +294,7 @@ export function createReadTools(
         const spans: Span[] = [];
         const result = fitPage(12000, maxChars, (n) => {
           const page = readRange(source, file, n, spans);
-          return page.ok ? { ...page, ...metadata(target) } : page;
+          return page.ok ? { ...page, ...metadata(target, framework) } : page;
         });
         if (result.ok) {
           details.newInformation = observeRead(target, spans);
@@ -305,7 +320,7 @@ export function createReadTools(
           ? input.query
           : undefined;
       const result = fitPage(query ? 30 : 100, maxChars, (n) =>
-        browse(files, input, n, query),
+        browse(files, input, n, framework, query),
       );
       if (result.ok)
         details.newInformation = observe(
@@ -332,7 +347,7 @@ export function createReadTools(
     if (!result.ok) {
       details.failureReason =
         result.error === "NOT_FOUND"
-          ? missingReason(details, name)
+          ? missingReason(details, name, framework)
           : result.error;
       return result;
     }

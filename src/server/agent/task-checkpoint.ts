@@ -1,4 +1,4 @@
-import { FRAMEWORKS } from "../lib/framework";
+import { requireFramework } from "../lib/framework";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { PrismaClient } from "@prisma/client";
@@ -41,7 +41,7 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
         baseVersion: {
           select: { sourcePath: true, job: { select: { status: true } } },
         },
-        project: { select: { publishedVersionId: true } },
+        project: { select: { publishedVersionId: true, framework: true } },
         tasks: { select: { order: true }, orderBy: { order: "asc" } },
       },
     });
@@ -57,29 +57,33 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
       throw new FilePlanError("生成基线已经失效");
     if (candidate !== (await storage.candidateDirectory(projectId, jobId)))
       mismatch();
-    if (!job.baseVersionId) return resolve(FRAMEWORKS.react.template);
+    const framework = requireFramework(job.project.framework);
+    if (!job.baseVersionId)
+      return {
+        source: resolve(framework.template),
+        framework,
+        isModification: false,
+      };
     const source = await storage.existingVersionDirectory(
       projectId,
       job.baseVersionId,
     );
     if (source !== job.baseVersion?.sourcePath) mismatch();
-    return source;
+    return { source, framework, isModification: true };
   }
 
-  const source = await baseline();
-  let expected = await readSources(source);
-  validateTaskSequence(
-    plan,
-    expected,
-    source !== resolve(FRAMEWORKS.react.template),
-  );
-  if (!isDeepStrictEqual(await readSources(candidate), expected)) mismatch();
+  const initial = await baseline();
+  const { source, framework, isModification } = initial;
+  const readCandidate = () => readSources(candidate, undefined, framework);
+  let expected = await readSources(source, undefined, framework);
+  validateTaskSequence(plan, expected, isModification, framework);
+  if (!isDeepStrictEqual(await readCandidate(), expected)) mismatch();
 
   let completed = 0;
   async function check(index: number) {
     if (
       index !== completed ||
-      (await baseline()) !== source ||
+      !isDeepStrictEqual(await baseline(), initial) ||
       (await readJobSpec(scope)) !== spec
     )
       mismatch();
@@ -101,7 +105,7 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
     if (!code) {
       if (
         index !== plan.length ||
-        !isDeepStrictEqual(await readSources(candidate), expected)
+        !isDeepStrictEqual(await readCandidate(), expected)
       )
         mismatch();
       return;
@@ -112,10 +116,7 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
       if (!remaining.delete(path) || !content.trim()) mismatch();
       next[path] = content;
     }
-    if (
-      remaining.size ||
-      !isDeepStrictEqual(await readSources(candidate), next)
-    )
+    if (remaining.size || !isDeepStrictEqual(await readCandidate(), next))
       mismatch();
     expected = next;
     completed++;
@@ -124,8 +125,8 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
   async function restore(index: number) {
     await check(index);
     if (!plan[index]) mismatch();
-    await restoreTaskSources(candidate, expected, plan[index].files);
+    await restoreTaskSources(candidate, expected, plan[index].files, framework);
   }
 
-  return { plan, verify, restore };
+  return { plan, verify, restore, framework };
 }

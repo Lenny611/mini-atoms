@@ -40,11 +40,18 @@ export const FRAMEWORKS = {
 } as const;
 
 export type Framework = keyof typeof FRAMEWORKS;
+export type FrameworkConfig = (typeof FRAMEWORKS)[Framework];
 
 export function frameworkConfig(value: string) {
   return Object.hasOwn(FRAMEWORKS, value)
     ? FRAMEWORKS[value as Framework]
     : undefined;
+}
+
+export function requireFramework(value: string): FrameworkConfig {
+  const config = frameworkConfig(value);
+  if (!config) throw new Error("项目框架配置无效。");
+  return config;
 }
 
 // Only explicit technology directives count. A tutorial about Vue can be built in React.

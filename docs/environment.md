@@ -36,6 +36,12 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F1.3 候选文件和源码索引
+
+从 F1.2 升级时在仓库根目录运行 `npm ci`，安装 Worker 直接使用的 `@vue/compiler-sfc`。解析器版本与 Vue 模板保持一致，无需改动数据库。按常规流程重新编译并重启 Worker。
+
+运行 `npm run test:backend -- --grep F1.3` 检查框架文件权限、只读工具、组件接口和任务恢复。测试使用临时目录和隔离库，不发起模型请求。
+
 ## F1.2 独立模板验证
 
 平台、[React 模板](../templates/react/)和 [Vue 3 模板](../templates/vue/)各自维护依赖与锁文件。完整后端测试需要安装两套模板的开发依赖。当前公开生成流程仍只使用 React，单独运行平台可以暂时跳过 Vue 模板安装。

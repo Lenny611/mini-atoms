@@ -1,3 +1,4 @@
+import type { FrameworkConfig } from "../lib/framework";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PrismaClient } from "@prisma/client";
 import type OpenAI from "openai";
@@ -33,6 +34,7 @@ type Scope = {
   dataRoot?: string;
 };
 type Input = Scope & {
+  framework?: FrameworkConfig;
   state?: TaskRunState;
   requiredReads?: string[];
   stage?: "generate" | "modify" | "style";
@@ -232,13 +234,14 @@ export async function runPlannedTask(
   write?: Input["write"],
   state?: TaskRunState,
 ) {
-  const { prompt, stage, task } = await taskContext(db, scope);
+  const { prompt, stage, task, framework } = await taskContext(db, scope);
   return runToolTask(db, {
     projectId: scope.projectId,
     jobId: scope.jobId,
     taskId: scope.taskId,
     dataRoot: scope.dataRoot,
     prompt,
+    framework,
     stage,
     write,
     state,
@@ -322,6 +325,7 @@ export async function runToolTask(db: PrismaClient, input: Input) {
               candidate,
               documents ?? (await taskDocuments(db, input)),
               pendingReads,
+              input.framework,
             );
           }
           const result = await executeReadRound(

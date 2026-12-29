@@ -1,3 +1,4 @@
+import { FRAMEWORKS } from "../lib/framework";
 import { constants } from "node:fs";
 import {
   copyFile,
@@ -29,17 +30,13 @@ export class FilePlanError extends ModelOutputError {
   }
 }
 
-const readableTemplate = new Set([
-  "package.json",
-  "src/main.tsx",
-  "src/storage.ts",
-  "src/base.css",
-]);
+const framework = FRAMEWORKS.react;
+const readableTemplate = new Set<string>(framework.readOnly);
 export function isReadOnlyTemplate(path: string) {
   return readableTemplate.has(path);
 }
 
-const fixed = new Set([
+const fixed = new Set<string>([
   ...readableTemplate,
   "package-lock.json",
   "index.html",
@@ -47,16 +44,20 @@ const fixed = new Set([
   "tsconfig.json",
 ]);
 const excluded = new Set(["node_modules", "dist", "coverage", "cache"]);
-const businessDir = /^src\/(components|hooks|utils)(\/[\p{L}\p{N}_-]+)*$/u;
-const filename = /^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:tsx?|css)$/u;
+function directoryExtensions(path: string): readonly string[] | undefined {
+  const directory = /^src\/([a-z]+)(?:\/[\p{L}\p{N}_-]+)*$/u.exec(path)?.[1];
+  if (!directory || !Object.hasOwn(framework.writable, directory)) return;
+  return framework.writable[directory as keyof typeof framework.writable];
+}
+const filename = /^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.([a-z]+)$/u;
 
 function writable(path: string) {
-  if (path === "src/App.tsx" || path === "src/styles.css") return true;
+  if (path === framework.app || path === framework.styles) return true;
   const parts = path.split("/");
-  const file = parts.pop()!;
+  const extension = filename.exec(parts.pop()!)?.[1];
   return (
-    businessDir.test(parts.join("/")) &&
-    filename.test(file) &&
+    !!extension &&
+    !!directoryExtensions(parts.join("/"))?.includes(extension) &&
     !parts.some((part) => excluded.has(part.toLowerCase()))
   );
 }
@@ -65,7 +66,7 @@ function writable(path: string) {
 export function targetType(path: string) {
   if (path === "SPEC.md" || path === "plan.json") return "document";
   if (fixed.has(path)) return "template";
-  if (path === "." || path === "src" || businessDir.test(path))
+  if (path === "." || path === "src" || directoryExtensions(path))
     return "directory";
   if (writable(path)) return "file";
   if (
@@ -133,7 +134,7 @@ async function inventory(root: string) {
       const stat = await lstat(join(root, path));
       if (stat.isSymbolicLink()) throw new Error("源码中不能包含符号链接");
       if (name.startsWith(".") || excluded.has(name.toLowerCase())) continue;
-      if (stat.isDirectory() && (path === "src" || businessDir.test(path))) {
+      if (stat.isDirectory() && (path === "src" || directoryExtensions(path))) {
         await visit(path);
       } else if (
         stat.isFile() &&
@@ -157,7 +158,7 @@ export async function prepareCandidate(
   await assertDirectory(candidateDir);
   if ((await readdir(candidateDir)).length) throw new Error("候选目录必须为空");
   const files = await inventory(sourceDir);
-  for (const required of [...fixed, "src/App.tsx", "src/styles.css"]) {
+  for (const required of [...fixed, framework.app, framework.styles]) {
     if (!files.includes(required)) throw new Error("工程缺少模板必需文件");
   }
   for (const path of files) {
@@ -376,8 +377,8 @@ export function validateTaskSequence(
     });
   validateFiles(files, sources);
   const targets = new Set(files.map(({ path }) => path));
-  if (!isModification && !targets.has("src/App.tsx"))
-    throw new FilePlanError("首次创建必须修改 src/App.tsx", {
+  if (!isModification && !targets.has(framework.app))
+    throw new FilePlanError(`首次创建必须修改 ${framework.app}`, {
       rule: "MISSING_ENTRY",
     });
 

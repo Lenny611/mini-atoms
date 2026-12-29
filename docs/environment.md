@@ -35,6 +35,12 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F1.1 项目框架字段
+
+升级前等待活动任务结束并停止 Web 和 Worker。备份数据库与项目目录，执行 `npm run db:generate` 和 `npm run db:migrate`，再按部署方式重新构建并启动两个进程。旧项目自动沿用 React，无需改写历史版本。请勿让新版 Worker 连接尚未迁移的库。
+
+使用 `npm run test:backend -- f1-` 在临时库中检查框架识别、迁移与任务归属。此阶段公开入口仍只创建 React 项目，Vue 3 开放进度见 [F1 计划](plans/011-multi-framework.md)。
+
 ## G2 子任务持久化
 
 更新后执行 `npm run db:generate` 和 `npm run db:migrate`。使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- g2-` 验证规划、任务状态、私有文档和浏览器交互。测试使用临时数据库，不访问付费模型。历史 Job 不回填子任务。G4 起，Worker 会在规划校验通过后写入子任务。

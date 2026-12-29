@@ -22,6 +22,7 @@ model Project {
   guestId            String    @map("guest_id")
   guest              Guest     @relation(fields: [guestId], references: [id])
   name               String
+  framework          String    @default("react")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
   publishedVersionId String?   @map("published_version_id")

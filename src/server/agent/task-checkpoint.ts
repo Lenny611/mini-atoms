@@ -1,3 +1,4 @@
+import { FRAMEWORKS } from "../lib/framework";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { PrismaClient } from "@prisma/client";
@@ -56,7 +57,7 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
       throw new FilePlanError("生成基线已经失效");
     if (candidate !== (await storage.candidateDirectory(projectId, jobId)))
       mismatch();
-    if (!job.baseVersionId) return resolve("templates/react");
+    if (!job.baseVersionId) return resolve(FRAMEWORKS.react.template);
     const source = await storage.existingVersionDirectory(
       projectId,
       job.baseVersionId,
@@ -67,7 +68,11 @@ export async function createTaskCheckpoint(db: PrismaClient, scope: Candidate) {
 
   const source = await baseline();
   let expected = await readSources(source);
-  validateTaskSequence(plan, expected, source !== resolve("templates/react"));
+  validateTaskSequence(
+    plan,
+    expected,
+    source !== resolve(FRAMEWORKS.react.template),
+  );
   if (!isDeepStrictEqual(await readSources(candidate), expected)) mismatch();
 
   let completed = 0;

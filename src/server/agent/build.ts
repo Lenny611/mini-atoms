@@ -1,3 +1,4 @@
+import { FRAMEWORKS } from "../lib/framework";
 import { previewPolicy, PREVIEW_SANDBOX } from "../../shared/preview";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -60,13 +61,7 @@ function checkSource(
   function checkImport(node: ts.Node) {
     if (!node || !ts.isStringLiteral(node)) return reject();
     if (
-      [
-        "react",
-        "react-dom",
-        "react-dom/client",
-        "lucide-react",
-        "recharts",
-      ].includes(node.text)
+      (FRAMEWORKS.react.dependencies as readonly string[]).includes(node.text)
     )
       return;
     if (!/^\.\.?\//.test(node.text)) reject();
@@ -108,7 +103,11 @@ async function compile(
   const checking = stage === "typecheck";
   try {
     await promisify(execFile)(
-      join(root, "node_modules/.bin", checking ? "tsc" : "vite"),
+      join(
+        root,
+        "node_modules/.bin",
+        checking ? FRAMEWORKS.react.typecheck : "vite",
+      ),
       // The release's shared node_modules is read-only. Avoid Vite's .vite-temp.
       checking
         ? ["--noEmit", "--pretty", "false"]
@@ -237,7 +236,7 @@ export async function buildAndVerify(
   candidate: string,
   options: Options = {},
 ): Promise<void> {
-  const template = resolve("templates/react");
+  const template = resolve(FRAMEWORKS.react.template);
   const root = await mkdtemp(join(tmpdir(), "mini-atoms-check-"));
   const cwd = join(root, "app");
   try {

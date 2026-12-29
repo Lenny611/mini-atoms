@@ -1,3 +1,4 @@
+import type { FRAMEWORKS } from "../lib/framework";
 import { resolve } from "node:path";
 import type { PrismaClient } from "@prisma/client";
 import { modelLimits } from "../lib/model-config";
@@ -30,10 +31,17 @@ type Deliver = (
 
 export async function generateCandidate(
   db: PrismaClient,
-  input: Candidate & { prompt: string; baseline?: string },
+  input: Candidate & {
+    framework: typeof FRAMEWORKS.react;
+    prompt: string;
+    baseline?: string;
+  },
 ) {
   const { jobId, prompt, candidate, baseline } = input;
-  await prepareCandidate(baseline ?? resolve("templates/react"), candidate);
+  await prepareCandidate(
+    baseline ?? resolve(input.framework.template),
+    candidate,
+  );
   if (!(await updateProgress(db, jobId, "分析需求与规划任务", 20)))
     return false;
   const delivery = await planTasks(db, input, prompt).catch(

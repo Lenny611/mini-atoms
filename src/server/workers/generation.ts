@@ -1,3 +1,4 @@
+import { frameworkConfig, FRAMEWORKS } from "../lib/framework";
 import { resolve } from "node:path";
 import { verifyAndPublish } from "../agent/verify";
 import { VerificationError } from "../agent/build";
@@ -29,6 +30,7 @@ export async function runNextJob(
   const project = await db.project.findUnique({
     where: { id: job.projectId },
     select: {
+      framework: true,
       publishedVersion: { select: { id: true, sourcePath: true } },
       messages: {
         where: { role: "user", createdAt: { lte: job.createdAt } },
@@ -44,6 +46,17 @@ export async function runNextJob(
     (project.publishedVersion && !project.publishedVersion.sourcePath)
   ) {
     await stopJob(db, job.id, "项目需求或版本信息已失效，请重新提交。");
+    return true;
+  }
+
+  const framework = frameworkConfig(project.framework);
+  if (!framework) {
+    await stopJob(db, job.id, "项目框架配置无效。");
+    return true;
+  }
+  // Do not send a Vue project through the React-only generation pipeline.
+  if (framework !== FRAMEWORKS.react) {
+    await stopJob(db, job.id, "当前版本尚未开放 Vue 3 应用生成。");
     return true;
   }
 
@@ -95,6 +108,7 @@ export async function runNextJob(
       }
     }
     const input = {
+      framework,
       jobId: job.id,
       projectId: job.projectId,
       prompt: project.messages[0].content,

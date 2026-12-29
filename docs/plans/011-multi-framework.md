@@ -1,6 +1,6 @@
 # 011 · F1 生成应用支持 React 与 Vue 3
 
-**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，尚未实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
+**状态**　[决策 024](../decisions/024-generated-app-framework.md) 已采纳方案 A，F1.1 已完成，F1.2–F1.6 待实施。对应[核心改造计划](010-core-improvements.md)的 F1。以下字段、工具和文件范围为建议方案。
 
 ## 交付目标
 
@@ -28,9 +28,15 @@
 
 ### F1.1 · 框架定义与旧数据兼容
 
-- [ ] 在[项目模型](../../prisma/schema.prisma)新增 `Project.framework`，取值限定为 `react`、`vue3`。提交增量迁移，历史项目默认 React。修改任务从所属项目读取，不从对话或文件名重新推断。
-- [ ] 建立服务端固定配置表，集中声明模板目录、入口、可读可写范围、业务依赖及检查命令。未知值停止处理，不拼接用户提供的路径。单独测试上述需求识别规则。
-- [ ] **验收**　在空库和带 React 项目、版本与任务的旧库副本分别迁移。核对版本指针、历史任务和原文件不变。两个框架交替领取任务不串配置，非法值在模型调用前被拒绝。
+- [x] 在[项目模型](../../prisma/schema.prisma)新增 `Project.framework`，取值限定为 `react`、`vue3`。提交增量迁移，历史项目默认 React。修改任务从所属项目读取，不从对话或文件名重新推断。
+- [x] 建立服务端固定配置表，集中声明模板目录、入口、可读可写范围、业务依赖及检查命令。未知值停止处理，不拼接用户提供的路径。单独测试上述需求识别规则。
+- [x] **验收**　在空库和带 React 项目、版本与任务的旧库副本分别迁移。核对版本指针、历史任务和原文件不变。两个框架交替领取任务不串配置，非法值在模型调用前被拒绝。
+
+**F1.1 验收记录**　[增量迁移](../../prisma/migrations/20261223000200_project_framework/migration.sql)通过 SQLite CHECK 限定项目框架。[配置与识别规则](../../src/server/lib/framework.ts)已独立测试，公开创建仍默认 React。[Worker](../../src/server/workers/generation.ts)在准备候选目录之前拒绝未知配置，并暂时阻止 Vue 3 任务进入 React 生成流程。此阶段不验证 Vue 3 生成。
+
+- `npm run test:backend -- f1-` 的 [5 项离线测试](../../tests/f1-framework.spec.ts)全部通过。覆盖需求识别、配置白名单、旧版源码与记录保留、交替领取及追加需求的框架归属。被阻止的任务没有模型用量记录。
+- 另用改造前五次迁移创建临时旧库，写入已发布版本和完成任务，连续执行两次 `npm run db:migrate`。首轮新增字段，第二轮无待执行迁移。原项目为 React，版本指针、任务状态、数据库完整性与外键检查均正常。
+- Node.js 22.23.2、npm 10.9.8 下，`npm run db:generate`、`npm run check`、`npm run build:worker` 和 `npm run build` 通过。受限环境首次运行后端测试时 Chrome 启动失败，影响 7 项。使用本机 Chrome 复跑，`npm run test:backend` 126/126 通过。生产构建在 32147 端口依次运行 `npm run test:worker` 4/4、`npm run test:e2e` 18/18 通过。未调用真实模型，未升级开发库或线上库。
 
 ### F1.2 · 最小 Vue 3 模板
 

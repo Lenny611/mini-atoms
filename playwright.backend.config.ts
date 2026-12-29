@@ -5,6 +5,6 @@ process.env.DEEPSEEK_API_KEY = "";
 
 export default defineConfig({
   testDir: "./tests",
-  testMatch: /\/[bcgrv]\d+-[^/]+\.spec\.ts$/,
+  testMatch: /\/[bcfgrv]\d+-[^/]+\.spec\.ts$/,
   outputDir: "test-results/backend",
 });

@@ -19,11 +19,13 @@ flowchart LR
   UI <-->|按项目读写| Storage[("浏览器 localStorage")]
 ```
 
-工作台与 API 位于同一个 Next.js 工程。生成应用使用独立的 [React + TypeScript 模板](templates/react/)，由 Vite 构建为前端资源。每个应用都在浏览器中运行，无需单独的后端或监听端口。
+工作台与 API 位于同一个 Next.js 工程。生成应用使用独立的 [React](templates/react/) 或 [Vue 3](templates/vue/) 模板，均使用 TypeScript，由 Vite 构建为前端资源。每个应用都在浏览器中运行，无需单独的后端或监听端口。
 
-项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。旧项目和当前公开创建的项目均为 `react`。Worker 领取任务后读取所属项目的配置，追加需求不会重新选择框架。当前仅 React 可进入生成流程，`vue3` 和无效配置会在调用模型前停止。
+项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。[受理服务](src/server/services/project.service.ts)从首次需求识别明确的框架指令，在创建事务中写入 `react` 或 `vue3`。历史项目和未指定框架的新项目使用 React。相互冲突的框架或不支持的主版本在任务创建前拒绝。Worker 领取任务后按项目读取配置，未知值在模型调用前停止。
 
-[Vue 3 模板](templates/vue/)已在离线测试中走通分项生成、构建验证、修复和版本发布。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
+工作台不常驻显示框架。追加需求沿用原框架，明确要求切换时返回 `FRAMEWORK_CHANGE`，保留输入和原预览，不写入对话、任务或用量。
+
+两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
 
 ## 请求与任务生命周期
 

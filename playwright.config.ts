@@ -18,6 +18,7 @@ export default defineConfig({
     /\/[bcfgrv]\d+-[^/]+\.spec\.ts$/,
     "**/worker-flow.spec.ts",
     "**/preview.spec.ts",
+    "**/framework-preview.spec.ts",
   ],
   use: {
     baseURL,

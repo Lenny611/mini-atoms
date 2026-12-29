@@ -7,6 +7,10 @@ process.env.DEEPSEEK_API_KEY = "";
 export default defineConfig({
   ...base,
   workers: 1,
-  testMatch: ["**/worker-flow.spec.ts", "**/preview.spec.ts"],
+  testMatch: [
+    "**/worker-flow.spec.ts",
+    "**/framework-preview.spec.ts",
+    "**/preview.spec.ts",
+  ],
   testIgnore: [],
 });

@@ -1,4 +1,10 @@
 import { checkProjectBudget } from "./usage.service";
+import {
+  detectFramework,
+  isFramework,
+  FRAMEWORKS,
+  type Framework,
+} from "../lib/framework";
 import { modelLimits } from "../lib/model-config";
 import { createProjectInput } from "../../shared/schemas/projects";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -7,8 +13,9 @@ export function createProject(
   db: Prisma.TransactionClient,
   guestId: string,
   name: string,
+  framework: Framework = "react",
 ) {
-  return db.project.create({ data: { guestId, name } });
+  return db.project.create({ data: { guestId, name, framework } });
 }
 
 export function readProject(
@@ -109,10 +116,40 @@ export async function getProjectDetails(
   };
 }
 
-class PromptError extends Error {
-  constructor(readonly code: "PROJECT_NOT_FOUND" | "JOB_ACTIVE") {
-    super(code);
+export class PromptError extends Error {
+  constructor(
+    readonly code:
+      | "PROJECT_NOT_FOUND"
+      | "JOB_ACTIVE"
+      | "FRAMEWORK_CONFLICT"
+      | "UNSUPPORTED_FRAMEWORK"
+      | "FRAMEWORK_CHANGE",
+    message: string = code,
+  ) {
+    super(message);
   }
+}
+
+function promptFramework(content: string, current?: string): Framework {
+  if (current !== undefined && !isFramework(current))
+    throw new Error("项目框架配置无效。");
+  const requested = detectFramework(content, current);
+  if (requested === "conflict")
+    throw new PromptError(
+      "FRAMEWORK_CONFLICT",
+      "每个应用只能使用一种框架，请选择 React 或 Vue 3。",
+    );
+  if (requested === "unsupported")
+    throw new PromptError(
+      "UNSUPPORTED_FRAMEWORK",
+      "当前支持 React 19 和 Vue 3，请调整框架版本。",
+    );
+  if (current !== undefined && requested !== current)
+    throw new PromptError(
+      "FRAMEWORK_CHANGE",
+      `当前应用使用 ${FRAMEWORKS[current].name}，暂不支持切换框架。请沿用 ${FRAMEWORKS[current].name} 继续修改。`,
+    );
+  return requested;
 }
 
 export function acceptPrompt(
@@ -129,10 +166,11 @@ export function acceptPrompt(
             tx,
             guestId,
             Array.from(content.split(/\r?\n/, 1)[0]).slice(0, 24).join(""),
+            promptFramework(content),
           )
         : await tx.project.findUnique({
             where: { id: projectId, guestId },
-            select: { id: true, publishedVersionId: true },
+            select: { id: true, publishedVersionId: true, framework: true },
           });
     if (!project) throw new PromptError("PROJECT_NOT_FOUND");
     if (
@@ -144,6 +182,7 @@ export function acceptPrompt(
     )
       throw new PromptError("JOB_ACTIVE");
 
+    if (projectId !== undefined) promptFramework(content, project.framework);
     await checkProjectBudget(tx, project.id, modelLimits().PROJECT_TOKEN_LIMIT);
     await appendMessage(tx, guestId, project.id, "user", content);
     const job = await tx.job.create({

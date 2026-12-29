@@ -2,7 +2,7 @@
 
 用自然语言创建可交互的 Web 应用。描述你想做的工具，Agent 会规划任务、生成代码、构建并验证应用。你可以直接操作工作台里的应用预览，再通过对话继续修改。
 
-> **适用范围**　适合个人使用或可信团队单机试用。生成的是 React + TypeScript 前端应用。当前构建环境缺少操作系统级隔离，请勿直接向不受信任的公网用户开放。
+> **适用范围**　适合个人使用或可信团队单机试用。可生成 React 或 Vue 3 前端应用，均使用 TypeScript。当前构建环境缺少操作系统级隔离，请勿直接向不受信任的公网用户开放。
 
 ## 快速开始
 
@@ -13,6 +13,7 @@ git clone https://github.com/Lenny611/mini-atoms.git
 cd mini-atoms
 npm ci
 npm ci --prefix templates/react
+npm ci --prefix templates/vue
 npm run db:generate
 npm run db:migrate
 npx playwright install chromium
@@ -41,6 +42,8 @@ export DEEPSEEK_API_KEY
 点击侧栏的「新建应用」回到首页，或在「我的应用」里切换项目。窄屏下通过左上角菜单打开侧栏。切换项目不会取消已提交的生成任务。
 
 首页提供「待办清单」「预算账本」「学习计划」三个需求示例。点击示例只会填入可编辑的文字，已有草稿时会先询问是否替换。点击「开始创建」或按 Enter 才会提交需求，Shift+Enter 可换行。
+
+首次创建可以直接写「用 Vue 3 做一个待办清单」。未指定框架时默认使用 React。每个应用固定使用一种框架，后续直接描述要改的功能即可。明确要求切换框架时，工作台会提示沿用原框架，保留输入，不创建任务或消耗额度。
 
 工作台在桌面上并排显示对话和预览，手机上对话在上、预览在下。[查看两页的桌面和窄屏截图](docs/design/README.md)。
 

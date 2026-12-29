@@ -14,6 +14,13 @@ import { createTestDatabase } from "./helpers/database";
 test("F1.1 只识别明确技术指令，保留冲突和不支持的版本", () => {
   for (const [prompt, expected] of [
     ["用 Vue 3 做待办清单", "vue3"],
+    ["增加 Vue 教程", "react"],
+    ["把标题改成 Vue 3 教程", "react"],
+    ["不要切换到 Vue 3", "react"],
+    ["把应用迁移至 Vue 3", "vue3"],
+    ["介绍 React 和 Vue 的区别", "react"],
+    ["从 React 切换到 Vue 3", "vue3"],
+    ["切换成 Vue 3", "vue3"],
     ["请用 vue3", "vue3"],
     ["基于 Vue.js 开发", "vue3"],
     ["不要 Vue，用 React", "react"],
@@ -105,54 +112,45 @@ test("F1.1 旧项目增量迁移保留版本指针、源码、任务和关联关
   }
 });
 
-test("F1.1 空库默认 React，Worker 交替读取项目配置，未知值在生成前停止", async () => {
+test("F1.6 空库默认 React，Worker 交替读取项目配置，未知值在生成前停止", async () => {
   const { db, url, dispose } = await createTestDatabase();
   try {
     const root = dirname(fileURLToPath(url));
     const guest = await resolveGuest(db, new NextResponse().cookies, true);
-    for (const framework of ["react", "vue3", "../react", "react"]) {
-      const { projectId, jobId } = await acceptPrompt(
-        db,
-        guest,
-        "用 Vue 3 做清单",
-      );
+    for (const [prompt, framework] of [
+      ["做个清单", "react"],
+      ["用 Vue 3 做清单", "vue3"],
+      ["做一个 Vue 教程目录", "react"],
+      ["用 React 做清单", "react"],
+    ]) {
+      const { projectId, jobId } = await acceptPrompt(db, guest, prompt);
       const where = { id: projectId };
       expect((await db.project.findUniqueOrThrow({ where })).framework).toBe(
-        "react",
+        framework,
       );
-      if (framework === "vue3") {
-        await db.project.update({ where, data: { framework } });
-      } else if (framework === "../react") {
+      const corrupt = prompt === "做一个 Vue 教程目录";
+      if (corrupt) {
         // Simulate a corrupt legacy value on a separate connection only.
         const invalid = new DatabaseSync(fileURLToPath(url));
         try {
           invalid.exec("PRAGMA ignore_check_constraints=ON");
           invalid
             .prepare("UPDATE projects SET framework=? WHERE id=?")
-            .run(framework, projectId);
+            .run("../react", projectId);
         } finally {
           invalid.close();
         }
       }
-      expect(
-        await runNextJob(
-          db,
-          root,
-          framework === "react" ? "prepare-only" : "generate",
-        ),
-      ).toBe(true);
+      expect(await runNextJob(db, root, "prepare-only")).toBe(true);
       const job = await db.job.findUniqueOrThrow({ where: { id: jobId } });
-      if (framework === "react") {
-        expect(job).toMatchObject({ status: "running", progress: 10 });
-      } else {
+      if (corrupt) {
         expect(job).toMatchObject({
           status: "failed",
           progress: 5,
-          reason:
-            framework === "vue3"
-              ? "当前版本尚未开放 Vue 3 应用生成。"
-              : "项目框架配置无效。",
+          reason: "项目框架配置无效。",
         });
+      } else {
+        expect(job).toMatchObject({ status: "running", progress: 10 });
       }
     }
     expect(await db.usageLog.count()).toBe(0);
@@ -161,17 +159,41 @@ test("F1.1 空库默认 React，Worker 交替读取项目配置，未知值在�
   }
 });
 
-test("F1.1 追加需求沿用已发布项目框架，不按对话或源码路径切换", async () => {
+test("F1.6 冲突或不支持的版本不会创建项目、消息或收费任务", async () => {
+  const { db, dispose } = await createTestDatabase();
+  try {
+    const guest = await resolveGuest(db, new NextResponse().cookies, true);
+    for (const [prompt, code] of [
+      ["使用 React 和 Vue 3 开发清单", "FRAMEWORK_CONFLICT"],
+      ["用 Vue 2 开发清单", "UNSUPPORTED_FRAMEWORK"],
+      ["使用 React 18 开发清单", "UNSUPPORTED_FRAMEWORK"],
+    ]) {
+      await expect(acceptPrompt(db, guest, prompt)).rejects.toMatchObject({
+        code,
+      });
+    }
+    expect(await db.project.count()).toBe(0);
+    expect(await db.message.count()).toBe(0);
+    expect(await db.job.count()).toBe(0);
+    expect(await db.usageLog.count()).toBe(0);
+  } finally {
+    await dispose();
+  }
+});
+
+test("F1.6 追加需求沿用已发布项目框架，不按对话或源码路径切换", async () => {
   const { db, url, dispose } = await createTestDatabase();
   try {
     const root = dirname(fileURLToPath(url));
     const guest = await resolveGuest(db, new NextResponse().cookies, true);
-    const project = await db.project.create({
-      data: { guestId: guest, name: "清单", framework: "vue3" },
-    });
-    const projectId = project.id;
-    const previous = await db.job.create({
-      data: { projectId, status: "succeeded", stage: "已发布", progress: 99 },
+    const { projectId, jobId: initialJob } = await acceptPrompt(
+      db,
+      guest,
+      "用 Vue 3 做个清单",
+    );
+    const previous = await db.job.update({
+      where: { id: initialJob },
+      data: { status: "succeeded", stage: "已发布", progress: 99 },
     });
     const version = await db.version.create({
       data: {
@@ -186,19 +208,39 @@ test("F1.1 追加需求沿用已发布项目框架，不按对话或源码路径
       where: { id: projectId },
       data: { publishedVersionId: version.id },
     });
+    const other = await resolveGuest(db, new NextResponse().cookies, true);
+    await expect(
+      acceptPrompt(db, other, "换用 React", projectId),
+    ).rejects.toMatchObject({ code: "PROJECT_NOT_FOUND" });
+    for (const request of [
+      "用 React 增加筛选",
+      "换用 React",
+      "切换成 React",
+      "从 Vue 3 切换到 React",
+    ]) {
+      await expect(
+        acceptPrompt(db, guest, request, projectId),
+      ).rejects.toMatchObject({
+        code: "FRAMEWORK_CHANGE",
+        message:
+          "当前应用使用 Vue 3，暂不支持切换框架。请沿用 Vue 3 继续修改。",
+      });
+    }
+    expect(await db.message.count()).toBe(1);
+    expect(await db.job.count()).toBe(1);
     const { jobId } = await acceptPrompt(
       db,
       guest,
-      "用 React 增加筛选",
+      "增加筛选，介绍 React 和 Vue 的区别",
       projectId,
     );
-    expect(await runNextJob(db, root)).toBe(true);
+    expect(await runNextJob(db, root, "prepare-only")).toBe(true);
     expect(
       await db.job.findUniqueOrThrow({ where: { id: jobId } }),
     ).toMatchObject({
       baseVersionId: version.id,
-      status: "failed",
-      reason: "当前版本尚未开放 Vue 3 应用生成。",
+      status: "running",
+      progress: 10,
     });
     expect(
       await db.project.findUniqueOrThrow({ where: { id: projectId } }),

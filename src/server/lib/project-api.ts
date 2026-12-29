@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDatabase } from "./prisma";
 import { resolveGuest } from "../services/guest.service";
-import { acceptPrompt } from "../services/project.service";
+import { acceptPrompt, PromptError } from "../services/project.service";
 import { createProjectInput, projectAccepted } from "@/shared/schemas/projects";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -39,6 +39,12 @@ export async function projectRequest(
         return failure(429, "BUDGET_EXCEEDED", "该应用的生成额度已用完。");
       if (error.code === "JOB_ACTIVE")
         return failure(409, "JOB_ACTIVE", "该应用已有生成任务正在执行。");
+      if (error instanceof PromptError)
+        return failure(
+          error.code === "FRAMEWORK_CHANGE" ? 409 : 400,
+          error.code,
+          error.message,
+        );
     }
     return failure(500, "INTERNAL_ERROR", "项目请求失败，请稍后重试。");
   }

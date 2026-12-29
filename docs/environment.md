@@ -36,6 +36,12 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## 双框架部署和工作台验收
+
+发布包需同时包含 `templates/react` 和 `templates/vue` 的源码、配置及锁文件。在目标环境分别安装平台与两套模板的依赖，保留开发依赖（含 tsc、vue-tsc、Vite 和 Vue 插件）。从仅支持 React 的版本升级时，按下文 F1.1 先迁移，再重建 Web 与 Worker。
+
+构建 Web 后，执行 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 PLAYWRIGHT_PORT=32147 npm run test:worker -- framework-preview`。测试使用隔离库和预设模型响应，覆盖首页创建、原版交互、换框架提示和新版筛选。
+
 ## F1.5 构建、浏览器验证与修复
 
 按上文安装平台和两套模板的依赖，保留开发依赖。运行 `npm run test:backend -- --grep F1.5` 检查 Vue 候选构建、表单交互、错误定位、修复后复验和发布保护。React 表单回归使用 `npm run test:backend -- b6-build`。使用本机 Chrome 时设置 `PLAYWRIGHT_CHANNEL=chrome`。
@@ -50,7 +56,7 @@ npm run db:migrate
 
 ## F1.2 独立模板验证
 
-平台、[React 模板](../templates/react/)和 [Vue 3 模板](../templates/vue/)各自维护依赖与锁文件。完整后端测试需要安装两套模板的开发依赖。当前公开生成流程仍只使用 React，单独运行平台可以暂时跳过 Vue 模板安装。
+平台、[React 模板](../templates/react/)和 [Vue 3 模板](../templates/vue/)各自维护依赖与锁文件。Worker 与完整后端测试均需要两套模板的开发依赖。
 
 在仓库根目录运行以下命令，分别检查模板的类型和生产构建，再用浏览器验证存储与挂载协议。
 
@@ -68,7 +74,7 @@ npm run test:backend -- --grep F1.2
 
 升级前等待活动任务结束并停止 Web 和 Worker。备份数据库与项目目录，执行 `npm run db:generate` 和 `npm run db:migrate`，再按部署方式重新构建并启动两个进程。旧项目自动沿用 React，无需改写历史版本。请勿让新版 Worker 连接尚未迁移的库。
 
-使用 `npm run test:backend -- f1-framework` 在临时库中检查框架识别、迁移与任务归属。此阶段公开入口仍只创建 React 项目，Vue 3 开放进度见 [F1 计划](plans/011-multi-framework.md)。
+使用 `npm run test:backend -- f1-framework` 在临时库中检查框架识别、迁移与任务归属。验收记录见 [F1 计划](plans/011-multi-framework.md)。
 
 ## G2 子任务持久化
 
@@ -99,7 +105,7 @@ Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome �
 
 ## B5 固定模板与生成
 
-平台和[应用模板](../templates/react/)各有独立的锁文件。只需在安装工程时和模板依赖变更时执行 `npm ci --prefix templates/react`。候选目录不复制 node_modules。运行 `npm run test:backend -- b5-` 独立验证模板副本、提示词、文件范围和缺密钥的停止路径。单独检查模板可用 `npm run typecheck --prefix templates/react` 与 `npm run build --prefix templates/react`。
+安装工程或模板依赖变更时，按上文安装对应模板的依赖。候选目录不复制 node_modules。运行 `npm run test:backend -- b5-` 独立验证模板副本、提示词、文件范围和缺密钥的停止路径。单独检查模板可用 `npm run typecheck --prefix templates/react` 与 `npm run build --prefix templates/react`。
 
 默认的 `npm run worker` 会处理队列中的真实用户需求，配置密钥后可能产生费用。只复验 B3 准备阶段时，用 `npm run worker -- --prepare-only`，该模式会领取任务并停在 10%，仅用于隔离测试库。已领取的任务不会自动再次入队。
 

@@ -1,4 +1,4 @@
-import { frameworkConfig, FRAMEWORKS } from "../lib/framework";
+import { frameworkConfig } from "../lib/framework";
 import { resolve } from "node:path";
 import { verifyAndPublish } from "../agent/verify";
 import { VerificationError } from "../agent/build";
@@ -52,11 +52,6 @@ export async function runNextJob(
   const framework = frameworkConfig(project.framework);
   if (!framework) {
     await stopJob(db, job.id, "项目框架配置无效。");
-    return true;
-  }
-  // Do not send a Vue project through the React-only generation pipeline.
-  if (framework !== FRAMEWORKS.react) {
-    await stopJob(db, job.id, "当前版本尚未开放 Vue 3 应用生成。");
     return true;
   }
 

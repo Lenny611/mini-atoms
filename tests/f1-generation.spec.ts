@@ -104,13 +104,9 @@ for (const name of ["vue3", "react"] as const) {
         });
       };
       const guest = await resolveGuest(db, new NextResponse().cookies, false);
-      const prompt = "做个书架";
+      const prompt = `用 ${framework.name} 做个书架`;
       const job = await acceptPrompt(db, guest, prompt);
       const { projectId, jobId } = job;
-      await db.project.update({
-        where: { id: projectId },
-        data: { framework: name },
-      });
       await claimNextJob(db);
       const candidate = await storage.candidateDirectory(projectId, jobId);
       const delivery = await generateCandidate(db, {

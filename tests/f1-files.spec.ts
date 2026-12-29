@@ -149,12 +149,8 @@ test("F1.3 Vue 首建中断只恢复当前项，修改时复用已发布源码�
     const dataRoot = dirname(fileURLToPath(url));
     const storage = projectFiles(dataRoot);
     const guest = await resolveGuest(db, new NextResponse().cookies, true);
-    const job = await acceptPrompt(db, guest, "书架");
+    const job = await acceptPrompt(db, guest, "用 Vue 3 做个书架");
     const { projectId, jobId } = job;
-    await db.project.update({
-      where: { id: projectId },
-      data: { framework: "vue3" },
-    });
     await claimNextJob(db);
     const candidate = await storage.candidateDirectory(projectId, jobId);
     const scope = { ...job, dataRoot, candidate };

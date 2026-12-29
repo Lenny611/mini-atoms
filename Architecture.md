@@ -23,7 +23,7 @@ flowchart LR
 
 项目的 `framework` 字段决定 Worker 使用的[框架配置](src/server/lib/framework.ts)。旧项目和当前公开创建的项目均为 `react`。Worker 领取任务后读取所属项目的配置，追加需求不会重新选择框架。当前仅 React 可进入生成流程，`vue3` 和无效配置会在调用模型前停止。
 
-[Vue 3 模板](templates/vue/)已用于独立构建、预览协议和离线分项生成测试。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
+[Vue 3 模板](templates/vue/)已在离线测试中走通分项生成、构建验证、修复和版本发布。两套模板都先接收工作台的存储快照，再加载业务组件。Vue 入口通过 `app.config.errorHandler` 捕获组件错误，等待首次渲染更新完成后才报告就绪。接入进度见 [F1 计划](docs/plans/011-multi-framework.md)。
 
 ## 请求与任务生命周期
 
@@ -65,7 +65,7 @@ flowchart LR
 
 [源码索引](src/server/agent/source-index.ts)用 Vue 单文件组件解析器和 TypeScript 提取导入、参数与事件。索引不执行组件代码，也不沿导入路径读取文件。单个文件的摘要最多 1,500 字符，无法完整提取时提示子任务按需读取源码。
 
-[规划与生成提示词](src/server/agent/prompts.ts)、[规划协议示例](src/server/agent/protocol.ts)和[自动纠正提示](src/server/agent/plan-feedback.ts)使用项目对应的入口和文件规则。首次生成必须修改该框架的应用入口，追加需求可以只修改子组件。工具会话重建时重新读取项目框架，沿用原有工具次数和项目额度。Vue 组件格式目前由提示词约定，构建验证仍只接入 React。
+[规划与生成提示词](src/server/agent/prompts.ts)、[规划协议示例](src/server/agent/protocol.ts)和[自动纠正提示](src/server/agent/plan-feedback.ts)使用项目对应的入口和文件规则。首次生成必须修改该框架的应用入口，追加需求可以只修改子组件。工具会话重建时重新读取项目框架，沿用原有工具次数和项目额度。Vue 组件由构建器复核脚本、模板和资源引用。
 
 ### 额度与恢复
 
@@ -83,9 +83,9 @@ Worker 通过 OpenAI Node.js SDK 非流式调用 DeepSeek。规划和代码生�
 <a id="b6-验证与恢复边界"></a>
 ## 验证、发布与预览回退
 
-**验证。** [Worker](src/server/agent/build.ts) 在临时目录用可信模板和候选业务文件依次执行 TypeScript 检查、Vite 构建、Playwright 启动验证。浏览器通过内存拦截加载候选资源，检查资源加载、启动异常、挂载信号和可见内容。验证使用独立数据。表单提交、金额计算等业务正确性仍须单独验收。
+**验证。** [构建器](src/server/agent/build.ts)按项目框架选择平台维护的模板与依赖，只将候选业务文件写入临时工程。Vue 文件须包含 `<script setup lang="ts">` 与 `<template>`。构建器先解析组件，检查脚本导入与模板资源，拒绝外部块、预处理器、样式块和自定义块。React 用 `tsc`，Vue 用 `vue-tsc`，通过后再运行 Vite 构建和 Playwright 启动验证。浏览器通过内存拦截加载候选资源，检查资源加载、启动异常、挂载信号和可见内容。验证使用独立数据。表单提交、金额计算等业务正确性仍须单独验收。
 
-**修复。** [验证流程](src/server/agent/verify.ts)向模型提供本轮 SPEC、有限诊断、相关文件正文和其他接口摘要。修复不能覆盖未提供正文的已有文件。默认最多修复两轮，每次都从类型检查重新开始。
+**修复。** [验证流程](src/server/agent/verify.ts)向模型提供本轮 SPEC、有限诊断、相关文件正文和其他接口摘要。优先选择诊断命中的业务文件。诊断未命中文件时，使用当前框架的 App 组件，构建错误还会提供业务样式。修复不能覆盖未提供正文的已有文件。默认最多修复两轮，每次都从类型检查重新开始。
 
 **发布。** 先复制完整快照，再在[短事务](src/server/services/version.service.ts)中检查任务完成状态和版本基线，创建版本、更新当前版本指针并保存交付说明。若基线已变，候选不能覆盖当前版本。
 

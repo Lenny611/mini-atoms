@@ -1,4 +1,4 @@
-import { FRAMEWORKS } from "../lib/framework";
+import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
 import { previewPolicy, PREVIEW_SANDBOX } from "../../shared/preview";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -17,10 +17,12 @@ import { dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
 import { chromium, type Frame } from "playwright";
 import ts from "typescript";
+import { compileTemplate, parse } from "@vue/compiler-sfc";
 import { prepareCandidate, readSources } from "./files";
 
 type Stage = "typecheck" | "build" | "runtime";
 type Options = {
+  framework?: FrameworkConfig;
   onStage?: (stage: Stage) => Promise<void>;
   verifyInteraction?: (frame: Frame) => Promise<void>;
 };
@@ -34,12 +36,88 @@ export class VerificationError extends Error {
   }
 }
 
+// Parse inert blocks first. Do not resolve script types or load preprocessors
+// from the candidate. Check template expressions as well as the setup script.
+function vueSources(file: string, source: string) {
+  try {
+    const { descriptor, errors } = parse(source, {
+      filename: file,
+      sourceMap: false,
+      ignoreEmpty: false,
+    });
+    const { scriptSetup, template } = descriptor;
+    if (
+      errors.length ||
+      !template ||
+      !scriptSetup ||
+      descriptor.script ||
+      descriptor.styles.length ||
+      descriptor.customBlocks.length ||
+      Object.keys(template.attrs).length ||
+      scriptSetup.lang !== "ts" ||
+      Object.keys(scriptSetup.attrs).some(
+        (key) => key !== "setup" && key !== "lang",
+      )
+    ) {
+      throw new VerificationError(
+        "build",
+        file +
+          ' 请使用单个 <script setup lang="ts"> 和 <template>，禁止外部块、预处理器、样式块和自定义块。',
+      );
+    }
+    let resource = false;
+    const result = compileTemplate({
+      source: template.content,
+      filename: file,
+      id: "check",
+      compilerOptions: {
+        expressionPlugins: ["typescript"],
+        nodeTransforms: [
+          (node) => {
+            if (!("tag" in node)) return;
+            for (const attr of node.props) {
+              const binding = attr.name === "bind" && "arg" in attr;
+              const name = binding ? attr.arg?.loc.source : attr.name;
+              if (
+                !name ||
+                !/^(?:src|srcset|poster|href|xlink:href|srcdoc)$/i.test(name)
+              )
+                continue;
+              const value = "value" in attr ? attr.value?.content : undefined;
+              // Only static same-document links (e.g. SVG icons) are allowed.
+              if (!/href$/i.test(name) || !value?.startsWith("#"))
+                resource = true;
+            }
+          },
+        ],
+      },
+      // Inspect the original attributes before Vite turns URLs into imports.
+      transformAssetUrls: false,
+    });
+    if (result.errors.length)
+      throw new VerificationError(
+        "build",
+        file + " 模板语法错误，请检查表达式和标签。",
+      );
+    if (resource)
+      throw new VerificationError(
+        "build",
+        file + " 模板中不支持引用外部资源。",
+      );
+    return { script: scriptSetup.content, render: result.code };
+  } catch (error) {
+    if (error instanceof VerificationError) throw error;
+    throw new VerificationError("build", file + " Vue 单文件组件解析失败。");
+  }
+}
+
 // Only business files are untrusted inputs. Vite also resolves assets and
 // Tailwind directives at build time, before any browser sandbox applies.
 function checkSource(
   file: string,
   source: string,
   files: Record<string, string>,
+  framework: FrameworkConfig,
 ) {
   const reject = (): never => {
     throw new VerificationError(
@@ -60,9 +138,7 @@ function checkSource(
   }
   function checkImport(node: ts.Node) {
     if (!node || !ts.isStringLiteral(node)) return reject();
-    if (
-      (FRAMEWORKS.react.dependencies as readonly string[]).includes(node.text)
-    )
+    if (framework.dependencies.some((dependency) => dependency === node.text))
       return;
     if (!/^\.\.?\//.test(node.text)) reject();
     const path = posix.join(posix.dirname(file), node.text);
@@ -92,22 +168,25 @@ function checkSource(
       checkImport(node.arguments[0]);
     ts.forEachChild(node, visit);
   }
-  visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
+  if (file.endsWith(".vue")) {
+    const { script, render } = vueSources(file, source);
+    visit(ts.createSourceFile("setup.ts", script, ts.ScriptTarget.Latest));
+    visit(ts.createSourceFile("render.ts", render, ts.ScriptTarget.Latest));
+  } else {
+    visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
+  }
 }
 
 async function compile(
   root: string,
   cwd: string,
   stage: "typecheck" | "build",
+  framework: FrameworkConfig,
 ) {
   const checking = stage === "typecheck";
   try {
     await promisify(execFile)(
-      join(
-        root,
-        "node_modules/.bin",
-        checking ? FRAMEWORKS.react.typecheck : "vite",
-      ),
+      join(root, "node_modules/.bin", checking ? framework.typecheck : "vite"),
       // The release's shared node_modules is read-only. Avoid Vite's .vite-temp.
       checking
         ? ["--noEmit", "--pretty", "false"]
@@ -225,7 +304,7 @@ async function verify(dist: string, options: Options) {
   } catch {
     throw new VerificationError(
       "runtime",
-      "应用资源加载、React 挂载或交互检查失败，请检查启动异常和事件处理。",
+      "应用资源加载、组件挂载或交互检查失败，请检查启动异常和事件处理。",
     );
   } finally {
     await browser.close();
@@ -236,15 +315,16 @@ export async function buildAndVerify(
   candidate: string,
   options: Options = {},
 ): Promise<void> {
-  const template = resolve(FRAMEWORKS.react.template);
+  const framework = options.framework ?? FRAMEWORKS.react;
+  const template = resolve(framework.template);
   const root = await mkdtemp(join(tmpdir(), "mini-atoms-check-"));
   const cwd = join(root, "app");
   try {
-    const sources = await readSources(candidate);
+    const sources = await readSources(candidate, undefined, framework);
     await mkdir(cwd);
-    await prepareCandidate(template, cwd);
+    await prepareCandidate(template, cwd, framework);
     for (const [file, source] of Object.entries(sources)) {
-      checkSource(file, source, sources);
+      checkSource(file, source, sources, framework);
       await mkdir(dirname(join(cwd, file)), { recursive: true });
       await writeFile(join(cwd, file), source);
     }
@@ -255,7 +335,7 @@ export async function buildAndVerify(
     );
     for (const stage of ["typecheck", "build"] as const) {
       await options.onStage?.(stage);
-      await compile(root, cwd, stage);
+      await compile(root, cwd, stage, framework);
     }
     await options.onStage?.("runtime");
     const dist = join(cwd, "dist");

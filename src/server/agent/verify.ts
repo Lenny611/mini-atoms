@@ -1,4 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
+import {
+  FRAMEWORKS,
+  requireFramework,
+  type FrameworkConfig,
+} from "../lib/framework";
 import { modelLimits } from "../lib/model-config";
 import { updateProgress } from "../services/job.service";
 import { listTasks } from "../services/task.service";
@@ -31,16 +36,17 @@ export function repairContext(
   sources: Record<string, string>,
   error: VerificationError,
   changedPaths: readonly string[] = [],
+  framework: FrameworkConfig = FRAMEWORKS.react,
 ) {
   const paths = new Set<string>();
   for (const [path] of error.message.matchAll(
-    /src\/[\p{L}\p{N}_./-]+\.(?:tsx?|css)(?![\p{L}\p{N}_./-])/gu,
+    /src\/[\p{L}\p{N}_./-]+\.(?:tsx?|css|vue)(?![\p{L}\p{N}_./-])/gu,
   )) {
     if (Object.hasOwn(sources, path)) paths.add(path);
   }
   if (!paths.size) {
-    paths.add("src/App.tsx");
-    if (error.stage === "build") paths.add("src/styles.css");
+    paths.add(framework.app);
+    if (error.stage === "build") paths.add(framework.styles);
   }
   const selected: Record<string, string> = {};
   const others: Record<string, string> = {};
@@ -54,6 +60,7 @@ export function repairContext(
       error.stage + " " + error.message,
       sourceIndex(others),
       changedPaths,
+      framework,
     ),
   };
 }
@@ -64,6 +71,11 @@ export async function verifyAndPublish(
   dataRoot?: string,
 ) {
   const { projectId, jobId, candidate } = task;
+  const { project } = await db.job.findUniqueOrThrow({
+    where: { id: jobId, projectId, status: "running" },
+    select: { project: { select: { framework: true } } },
+  });
+  const framework = requireFramework(project.framework);
   const { MODEL_MAX_REPAIRS: limit, PROJECT_TOKEN_LIMIT } = modelLimits();
   let spec: string | undefined;
   let changedPaths = new Set<string>();
@@ -75,6 +87,7 @@ export async function verifyAndPublish(
     const start = 72 + round * 4;
     try {
       await buildAndVerify(candidate, {
+        framework,
         onStage: (stage) =>
           progress(
             stages[stage],
@@ -96,8 +109,14 @@ export async function verifyAndPublish(
           tasks.flatMap((t) => t.files.map((f) => f.path)),
         );
       }
-      const sources = await readSources(candidate);
-      const repair = repairContext(spec, sources, error, [...changedPaths]);
+      const sources = await readSources(candidate, undefined, framework);
+      const repair = repairContext(
+        spec,
+        sources,
+        error,
+        [...changedPaths],
+        framework,
+      );
       await callModel(db, {
         projectId,
         jobId,
@@ -125,6 +144,7 @@ export async function verifyAndPublish(
               })),
             },
             code,
+            framework,
           );
           changedPaths = nextPaths;
         },

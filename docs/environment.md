@@ -36,6 +36,12 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F1.5 构建、浏览器验证与修复
+
+按上文安装平台和两套模板的依赖，保留开发依赖。运行 `npm run test:backend -- --grep F1.5` 检查 Vue 候选构建、表单交互、错误定位、修复后复验和发布保护。React 表单回归使用 `npm run test:backend -- b6-build`。使用本机 Chrome 时设置 `PLAYWRIGHT_CHANNEL=chrome`。
+
+这些测试在临时目录执行实际的类型检查、Vite 构建和浏览器验证，模型响应由测试提供。无需启动线上服务、提供模型密钥或迁移开发库。
+
 ## F1.3 候选文件和源码索引
 
 从 F1.2 升级时在仓库根目录运行 `npm ci`，安装 Worker 直接使用的 `@vue/compiler-sfc`。解析器版本与 Vue 模板保持一致，无需改动数据库。按常规流程重新编译并重启 Worker。

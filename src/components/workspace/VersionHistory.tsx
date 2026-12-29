@@ -3,20 +3,21 @@ import { History, X } from "lucide-react";
 import type { z } from "zod";
 import type { projectDetails } from "@/shared/schemas/projects";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+const versionTime = new Intl.DateTimeFormat("zh-CN", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 export function VersionHistory({
-  messages,
-  current,
-}: {
-  messages: z.infer<typeof projectDetails>["messages"];
-  current?: number;
+  versions,
+  publishedVersionId,
+  mountedVersionId,
+}: Pick<z.infer<typeof projectDetails>, "versions" | "publishedVersionId"> & {
+  mountedVersionId?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const versions = new Map<number, string>();
-  for (const message of messages) {
-    if (message.role === "assistant" && message.version !== undefined)
-      versions.set(message.version, message.content);
-  }
 
   return (
     <>
@@ -32,15 +33,19 @@ export function VersionHistory({
       <dialog
         aria-labelledby="version-title"
         ref={dialog}
-        className="m-auto max-h-[85dvh] w-[min(480px,92vw)] flex-col rounded-2xl bg-background text-inherit shadow-2xl backdrop:bg-slate-950/35 open:flex"
+        className="m-auto max-h-[85dvh] w-[min(530px,92vw)] flex-col rounded-2xl bg-background text-inherit shadow-2xl backdrop:bg-slate-950/25 open:flex"
         onClick={(event) => {
           if (event.target === event.currentTarget) dialog.current?.close();
         }}
       >
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3 sm:px-5">
+          <History aria-hidden className="size-5 text-primary" />
           <h2 id="version-title" className="text-lg font-semibold">
             版本记录
           </h2>
+          <span className="mr-auto text-sm text-muted-foreground">
+            共 {versions.length} 个版本
+          </span>
           <Button
             variant="ghost"
             size="icon"
@@ -50,29 +55,54 @@ export function VersionHistory({
             <X aria-hidden />
           </Button>
         </div>
-        {versions.size === 0 ? (
+        {versions.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
             暂无版本
           </p>
         ) : (
-          <ol className="divide-y divide-line overflow-y-auto overscroll-contain px-5">
-            {Array.from(versions)
-              .sort(([a], [b]) => b - a)
-              .map(([version, content]) => (
-                <li key={version} className="space-y-2 py-4">
-                  <div className="flex items-center gap-2">
-                    <strong className="font-semibold">版本 {version}</strong>
-                    {version === current && (
-                      <span className="rounded-full bg-accent px-2 py-1 text-xs font-semibold text-primary">
-                        当前预览
+          <ol className="overflow-y-auto overscroll-contain">
+            {versions.map((version) => {
+              const viewing = version.id === mountedVersionId;
+              return (
+                <li
+                  key={version.id}
+                  className={cn(
+                    "relative py-5 pr-4 pl-10 not-last:after:absolute not-last:after:top-8 not-last:after:left-5 not-last:after:h-full not-last:after:w-px not-last:after:bg-line sm:pr-6 sm:pl-12 sm:not-last:after:left-6",
+                    viewing && "bg-rail",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute top-7 left-4 z-10 size-2.5 rounded-full ring-4 ring-background sm:left-5",
+                      viewing ? "bg-primary ring-accent" : "bg-input",
+                    )}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="font-semibold">V{version.number}</strong>
+                    {version.id === publishedVersionId && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
+                        已发布
                       </span>
                     )}
+                    {viewing && (
+                      <span className="rounded-full bg-accent px-2 py-1 text-xs font-semibold text-primary">
+                        正在查看
+                      </span>
+                    )}
+                    <time
+                      dateTime={version.createdAt}
+                      className="w-full text-xs text-muted-foreground tabular-nums sm:ml-auto sm:w-auto sm:text-sm"
+                    >
+                      {versionTime.format(new Date(version.createdAt))}
+                    </time>
                   </div>
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground wrap-anywhere">
-                    {content}
+                  <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+                    {version.description || "暂无交付说明"}
                   </p>
                 </li>
-              ))}
+              );
+            })}
           </ol>
         )}
       </dialog>

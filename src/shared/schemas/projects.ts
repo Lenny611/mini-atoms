@@ -16,6 +16,15 @@ export const projectAccepted = z.object({
 const versionId = z.string().regex(/^[a-zA-Z0-9_-]+$/);
 
 export const projectDetails = projectList.element.extend({
+  versions: z.array(
+    z.object({
+      id: versionId,
+      number: z.number().int().positive(),
+      createdAt: z.iso.datetime(),
+      description: z.string().optional(),
+      restoredFromNumber: z.number().int().positive().optional(),
+    }),
+  ),
   messages: z.array(
     z.object({
       id: z.string().min(1),

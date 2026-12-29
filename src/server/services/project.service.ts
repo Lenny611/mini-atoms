@@ -53,38 +53,56 @@ export function listProjects(db: Prisma.TransactionClient, guestId: string) {
 }
 
 export async function getProjectDetails(
-  db: Prisma.TransactionClient,
+  db: PrismaClient,
   guestId: string,
   projectId: string,
 ) {
-  const project = await db.project.findUnique({
-    where: { id: projectId, guestId },
-    select: {
-      id: true,
-      name: true,
-      publishedVersionId: true,
-      messages: {
-        orderBy: { createdAt: "asc" },
-        select: { id: true, role: true, content: true, version: true },
+  // Prisma can read nested relations in separate queries. Keep the publication
+  // pointer, version list and job statuses in the same SQLite snapshot.
+  const project = await db.$transaction((tx) =>
+    tx.project.findUnique({
+      where: {
+        id: projectId,
+        guestId,
+        guest: { expiresAt: { gt: new Date() } },
       },
-      jobs: {
-        // At most one active job, always newer than the last completed job.
-        orderBy: { createdAt: "desc" },
-        take: 2,
-        select: {
-          id: true,
-          status: true,
-          progress: true,
-          stage: true,
-          reason: true,
-          output: { select: { id: true, number: true } },
+      select: {
+        id: true,
+        name: true,
+        publishedVersionId: true,
+        versions: {
+          where: { job: { status: "succeeded" } },
+          orderBy: { number: "desc" },
+          select: { id: true, number: true, createdAt: true },
+        },
+        messages: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, role: true, content: true, version: true },
+        },
+        jobs: {
+          // At most one active job, always newer than the last completed job.
+          orderBy: { createdAt: "desc" },
+          take: 2,
+          select: {
+            id: true,
+            status: true,
+            progress: true,
+            stage: true,
+            reason: true,
+            output: { select: { id: true, number: true } },
+          },
         },
       },
-    },
-  });
+    }),
+  );
   if (!project) return null;
 
-  const { messages, jobs, ...details } = project;
+  const { messages, jobs, versions, ...details } = project;
+  const descriptions = new Map<number, string>();
+  for (const message of messages) {
+    if (message.role === "assistant" && message.version !== null)
+      descriptions.set(message.version, message.content);
+  }
   const active = jobs.find((job) => activeStatuses.includes(job.status));
   const last = jobs.find(
     (job) => job.status === "succeeded" || job.status === "failed",
@@ -106,6 +124,12 @@ export async function getProjectDetails(
         : null;
   return {
     ...details,
+    versions: versions.map(({ id, number, createdAt }) => ({
+      id,
+      number,
+      createdAt: createdAt.toISOString(),
+      description: descriptions.get(number),
+    })),
     messages: messages.map(({ version, ...message }) =>
       version === null ? message : { ...message, version },
     ),

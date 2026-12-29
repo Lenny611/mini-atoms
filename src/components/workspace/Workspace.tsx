@@ -28,17 +28,12 @@ export function Workspace({ projectId }: { projectId: string }) {
     app?.lastJob?.status === "succeeded" && app.lastJob.versionId === version
       ? app.lastJob.versionNumber
       : undefined;
-  // Save the confirmed number with its frame, even while the next one loads.
-  const [mounted, setMounted] = useState<{ id: string; number?: number }>();
-  const ready = mounted?.id;
+  const [ready, setReady] = useState<string>();
   const [unavailable, setUnavailable] = useState<string>();
-  const onReady = useCallback(
-    (versionId: string) => {
-      setMounted({ id: versionId, number: publishedNumber });
-      setUnavailable(undefined);
-    },
-    [publishedNumber],
-  );
+  const onReady = useCallback((versionId: string) => {
+    setReady(versionId);
+    setUnavailable(undefined);
+  }, []);
   const onFailure = useCallback(
     async (id?: string, reason?: "error" | "timeout") => {
       setUnavailable(id);
@@ -61,7 +56,7 @@ export function Workspace({ projectId }: { projectId: string }) {
   );
   // A missing published version unmounts the frame, including on access loss.
   if (!version && (ready || unavailable)) {
-    setMounted(undefined);
+    setReady(undefined);
     setUnavailable(undefined);
   }
   const switching = !!version && version !== ready;
@@ -95,7 +90,11 @@ export function Workspace({ projectId }: { projectId: string }) {
         >
           {app?.name || "工作台"}
         </h1>
-        <VersionHistory messages={visibleMessages} current={mounted?.number} />
+        <VersionHistory
+          versions={app?.versions ?? []}
+          publishedVersionId={version}
+          mountedVersionId={ready}
+        />
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(224px,1fr)_minmax(0,1fr)] gap-2 min-[59rem]:grid-cols-[clamp(300px,33%,380px)_minmax(0,1fr)] min-[59rem]:grid-rows-1 min-[75rem]:gap-3">
         <ChatPanel

@@ -166,6 +166,18 @@ for (const key of ["vue3", "react"] as const) {
       await frame.getByText("未完成").click();
       await expect(done).toBeHidden();
       await expect(frame.getByText("跑步")).toBeVisible();
+      if (vue) await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "版本记录" }).click();
+      const history = page.getByRole("dialog", { name: "版本记录" });
+      const rows = history.getByRole("listitem");
+      await expect(rows).toHaveText([/V2/, /V1/]);
+      await expect(rows.first()).toContainText("已发布");
+      await expect(rows.first()).toContainText("正在查看");
+      expect(
+        await history.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      expect(await db.job.count({ where })).toBe(2);
       expect(await db.usageLog.count({ where })).toBe(4);
     } finally {
       globalThis.fetch = fetch;

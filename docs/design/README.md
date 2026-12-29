@@ -17,6 +17,8 @@
 | 首页 | [创建入口与示例](../plans/u2-home.png) | [单列示例](../plans/u2-mobile.png) |
 | 工作台 | [应用列表、对话和预览](../plans/u4-workspace.png) | [上下布局](../plans/u4-mobile.png) |
 
+版本记录弹窗见 [React 桌面截图](../plans/f2-history-react.png)和 [Vue 3 窄屏截图](../plans/f2-history-vue3.png)。
+
 截图中的记账表单来自隔离测试应用。窄屏截图使用 Chrome 调整视口，未验证手机软键盘。
 
 ## 首页 · `/`
@@ -30,7 +32,7 @@
 [工作台](../../src/components/workspace/Workspace.tsx)按项目加载对话、任务和已发布版本。首次生成时预览区显示等待状态。修改期间旧版可操作，新版就绪后才切换预览、显示交付说明和 100%。
 
 - **任务进度**　[工作台查询](../../src/components/workspace/useWorkspace.ts)在任务活跃时轮询服务端。关页不取消任务，刷新或重开只恢复查询。自动修复期间只显示进度，无法继续时才说明原因。
-- **版本记录**　[只读列表](../../src/components/workspace/VersionHistory.tsx)按版本号倒序汇总助手消息中的交付说明。能确认已挂载预览的版本号时才标注「当前预览」。没有记录时显示「暂无版本」。
+- **版本记录**　[只读列表](../../src/components/workspace/VersionHistory.tsx)在右上角打开，按版本号倒序展示服务端返回的可用版本、创建时间和交付说明。「已发布」跟随项目发布指针，「正在查看」跟随已挂载的预览窗口。没有记录时显示「暂无版本」。
 - **交互预览**　[预览面板](../../src/components/workspace/PreviewPanel.tsx)通过[同端口受限 iframe](../decisions/009-single-port-preview.md)运行应用。[存储代理](../../src/components/workspace/previewStorage.ts)按项目隔离当前浏览器中的业务数据，同一应用的不同版本可读取已保存的记录。
 
 | 操作 | 对当前应用的影响 |

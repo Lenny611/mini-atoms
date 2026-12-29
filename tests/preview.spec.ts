@@ -356,9 +356,9 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     await log.evaluate((el) => el.scrollTo(0, 0));
     const history = next.getByRole("button", { name: "版本记录" });
     const dialog = next.getByRole("dialog", { name: "版本记录" });
-    const mounted = dialog
-      .getByRole("listitem")
-      .filter({ hasText: "当前预览" });
+    const rows = dialog.getByRole("listitem");
+    const mounted = rows.filter({ hasText: "正在查看" });
+    const published = rows.filter({ hasText: "已发布" });
     // Hold only the next preview navigation so we can inspect the mount boundary.
     let resume!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -386,9 +386,9 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
       await expect(frame.locator("output")).toHaveText("合计 25");
       await history.click();
       await expect(dialog).toContainText(original);
-      await expect(mounted).toContainText("版本 1");
-      await expect(dialog).not.toContainText(delivery.scope);
-      await expect(dialog).not.toContainText("版本 2");
+      await expect(rows).toHaveText([/V2/, /V1/]);
+      await expect(mounted).toContainText("V1");
+      await expect(published).toContainText("V2");
       await next.keyboard.press("Escape");
     } finally {
       resume();
@@ -417,8 +417,10 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
     await frame.locator("[name=name]").fill("保留未提交内容");
     await history.click();
-    await expect(dialog.getByRole("listitem")).toHaveText([/版本 2/, /版本 1/]);
-    await expect(mounted).toContainText("版本 2");
+    await expect(rows).toHaveText([/V2/, /V1/]);
+    await expect(mounted).toContainText("V2");
+    await expect(published).toContainText("V2");
+    await expect(dialog.locator("time")).toHaveCount(2);
     await expect(dialog).toContainText(delivery.scope);
     await expect(dialog).toContainText(original);
     await next.keyboard.press("Escape");
@@ -526,8 +528,9 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     await reopened.getByRole("button", { name: "版本记录" }).click();
     const recovered = reopened.getByRole("dialog", { name: "版本记录" });
     await expect(recovered).toContainText(original);
-    await expect(recovered).not.toContainText("版本 2");
-    await expect(recovered).not.toContainText("当前预览");
+    await expect(recovered.getByRole("listitem")).toHaveText([/V1/]);
+    await expect(recovered).toContainText("已发布");
+    await expect(recovered).toContainText("正在查看");
     await reopened.keyboard.press("Escape");
 
     // A silent first launch should time out twice, then clear the pointer.

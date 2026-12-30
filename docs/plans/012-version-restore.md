@@ -1,6 +1,6 @@
 # 012 · F2 版本查看与恢复
 
-**状态**　[核心改造计划](010-core-improvements.md)的 F2，P0。F2.1–F2.3 已接入工作台，F2.4 待接入。沿用 [F1](011-multi-framework.md) 确定的项目框架和[单端口预览](../decisions/009-single-port-preview.md)。
+**状态**　[核心改造计划](010-core-improvements.md)的 F2，P0。F2.1–F2.4 已接入工作台，F2.5 待验。沿用 [F1](011-multi-framework.md) 确定的项目框架和[单端口预览](../decisions/009-single-port-preview.md)。
 
 ## 交付目标
 
@@ -62,9 +62,15 @@ Node.js 22.23.2、npm 10.9.8 和本机 Chrome 下，`npm run check`、`npm run b
 
 ### F2.4 · 验证、发布与失败保护
 
-- [ ] [Worker](../../src/server/workers/generation.ts)在读取生成需求前区分恢复任务。复核来源、基线和项目框架，从受控目录复制来源源码到独立候选，复用文件白名单和[构建验证](../../src/server/agent/build.ts)。不复用旧 dist，不调用规划、生成或模型修复，不新增模型用量。
-- [ ] 复用[版本服务](../../src/server/services/version.service.ts)的发布事务，复查来源状态、任务、框架和发布基线，原子写入新版本、指针及「从 V1 恢复」说明。基线变化时停止并清理本次未发布文件。后续修改从 V3 快照开始。
-- [ ] **验收**　注入来源缺失、非法文件、类型错误、构建失败和发布前基线变化，验证无误发布。新版本挂载前 V2 仍可用。若 V3 启动失败，仅当指针仍为 V3 时回退至 V2，标记 V3 失败并禁止恢复。迟到的失败通知不能撤销后续发布。
+- [x] [Worker](../../src/server/workers/generation.ts)在读取生成需求前区分恢复任务。复核来源、基线和项目框架，从受控目录复制来源源码到独立候选，复用文件白名单和[构建验证](../../src/server/agent/build.ts)。不复用旧 dist，不调用规划、生成或模型修复，不新增模型用量。
+- [x] 复用[版本服务](../../src/server/services/version.service.ts)的发布事务，复查来源状态、任务、框架和发布基线，原子写入新版本、指针及「从 V1 恢复」说明。基线变化时停止并清理本次未发布文件。后续修改从 V3 快照开始。
+- [x] **验收**　注入来源缺失、非法文件、类型错误、构建失败和发布前基线变化，验证无误发布。新版本挂载前 V2 仍可用。若 V3 启动失败，仅当指针仍为 V3 时回退至 V2，标记 V3 失败并禁止恢复。迟到的失败通知不能撤销后续发布。
+
+**F2.4 验收记录**　[双框架联调](../../tests/framework-preview.spec.ts)使用预设生成响应、真实 Worker、类型检查、Vite 和 Chrome。Vue 3 从 V2 恢复 V1 得到 V3，增加截止日期得到 V4。React 在另一标签页先发布 V3，恢复 V1 得到 V4，追加日期得到 V5。核对恢复版入口文件与 V1 一致，已勾选的待办仍在，试用条目未写入，筛选功能消失。恢复时模型请求为零，用量记录数不变。后续修改任务的基线为恢复版。
+
+[失败测试](../../tests/f2-restore-worker.spec.ts)注入来源目录缺失、符号链接、类型错误、Vite 构建错误和基线变化，验证失败清理和原版保留。另用最小构建产物验证发布事务与回退，V3 失败回到 V2，迟到的 V3 失败通知无法覆盖 V4。
+
+Node.js 22.23.2、npm 10.9.8、本机 Chrome、隔离库和 32147 端口下，`npm run check`、`npm run build:worker`、`npm run build` 通过。`npm run test:backend` 147/147、`npm run test:e2e` 19/19、`npm run test:worker` 6/6 通过。补充构建错误后复跑 `npm run test:backend -- f2-restore-worker` 2/2 通过。未调用付费模型，未部署。旧项目迁移和双框架恢复分开验证，旧项目升级后完整四版流程留待 F2.5。
 
 ### F2.5 · 联调与交付
 

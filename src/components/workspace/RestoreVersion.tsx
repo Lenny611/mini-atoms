@@ -58,9 +58,6 @@ export function RestoreVersion({
           <p className="text-muted-foreground">
             确认后会返回当前版，待新版本验证通过并就绪后自动切换。
           </p>
-          <p className="text-destructive">
-            恢复请求只会排队。升级恢复服务前，无法继续修改此应用。
-          </p>
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="outline" onClick={() => dialog.current?.close()}>

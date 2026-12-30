@@ -2,8 +2,7 @@ import type { Job, PrismaClient } from "@prisma/client";
 
 export async function claimNextJob(db: PrismaClient): Promise<Job | null> {
   const next = await db.job.findFirst({
-    // Keep restores queued until the dedicated execution path is installed.
-    where: { status: "queued", restoreFromVersionId: null },
+    where: { status: "queued" },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
@@ -11,7 +10,7 @@ export async function claimNextJob(db: PrismaClient): Promise<Job | null> {
 
   // Another worker may have claimed the same row after the read.
   const [claimed] = await db.job.updateManyAndReturn({
-    where: { id: next.id, status: "queued", restoreFromVersionId: null },
+    where: { id: next.id, status: "queued" },
     data: { status: "running", stage: "准备项目上下文", progress: 5 },
   });
   return claimed ?? null;

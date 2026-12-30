@@ -10,7 +10,8 @@ const shared = `import {storage} from "./storage";
 type Item = {name:string; done:boolean};
 const initial:Item[] = JSON.parse(storage.getItem("items") ?? "[]");`;
 
-function todo(vue: boolean, filter: boolean) {
+function todo(vue: boolean, filter: boolean, deadline: boolean) {
+  const date = deadline ? '<label>截止日期<input type="date"/></label>' : "";
   if (vue)
     return `<script setup lang="ts">
 ${shared}
@@ -20,7 +21,7 @@ function save(){storage.setItem("items",JSON.stringify(items.value))}
 function add(){items.value.push({name:name.value,done:false});name.value="";save()}
 </script>
 <template>
-<form @submit.prevent="add"><input v-model="name"/><button>添加</button></form>
+<form @submit.prevent="add"><input v-model="name"/><button>添加</button>${date}</form>
 ${filter ? '<button @click="only=!only">未完成</button>' : ""}
 <div v-for="(item,i) in items" :key="i" v-show="!only || !item.done">
 <label><input type="checkbox" v-model="item.done" @change="save"/>{{item.name}}</label>
@@ -32,7 +33,7 @@ export default function App(){
  const [items,setItems]=useState(initial), [only,setOnly]=useState(false);
  function save(){storage.setItem("items",JSON.stringify(items));setItems([...items])}
  return <><form onSubmit={e=>{e.preventDefault();items.push({name:String(new FormData(e.currentTarget).get("title")),done:false});e.currentTarget.reset();save()}}>
- <input name="title"/><button>添加</button></form>
+ <input name="title"/><button>添加</button>${date}</form>
  ${filter ? "<button onClick={()=>setOnly(!only)}>未完成</button>" : ""}
  {items.map((item,i)=><div key={i} hidden={only && item.done}>
  <label><input type="checkbox" checked={item.done} onChange={()=>{item.done=!item.done;save()}}/>{item.name}</label>
@@ -43,7 +44,7 @@ export default function App(){
 for (const key of ["vue3", "react"] as const) {
   const framework = FRAMEWORKS[key],
     vue = key === "vue3";
-  test(`F1.6/F2.2 ${key} 首页创建、按需提示、保留数据并发布筛选功能`, async ({
+  test(`F1.6/F2 ${key} 首页创建、按需提示、保留数据并发布筛选功能`, async ({
     page,
   }) => {
     test.setTimeout(120000);
@@ -80,10 +81,12 @@ for (const key of ["vue3", "react"] as const) {
       const projectId = new URL(page.url()).pathname.split("/").at(-1)!;
       const where = { projectId };
       const publish = async (number: number, workspace = page) => {
-        const goal = ["待办清单", "增加未完成筛选", "移除筛选"][number - 1];
+        const goal =
+          ["待办清单", "增加未完成筛选", "移除筛选"][number - 1] ??
+          "新增截止日期";
         const path = framework.app,
           content =
-            todo(vue, number === 2) +
+            todo(vue, number === 2, number >= 4) +
             (number === 1 && !vue
               ? '\nif (initial.length === 2) storage.setItem("trial-init", "temporary");'
               : "");
@@ -340,6 +343,77 @@ for (const key of ["vue3", "react"] as const) {
         expect(await storage()).toBe(before);
         expect(posts).toEqual([]);
       }
+
+      // Restore V1 using the real Worker, with no generation or repair response.
+      const previous = await db.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: { publishedVersion: true },
+      });
+      const number = previous.publishedVersion!.number + 1;
+      const usageBefore = await db.usageLog.count({ where });
+      await trial();
+      await expect(current).toHaveAttribute(
+        "src",
+        new RegExp(first + "/index.html$"),
+      );
+      await add("临时条目");
+      await page.getByRole("button", { name: "恢复此版本" }).click();
+      await page.getByRole("button", { name: "确认恢复" }).click();
+      await expect(
+        page.getByRole("progressbar", { name: "恢复进度" }),
+      ).toHaveAttribute("value", "0");
+      await expect(current).toHaveAttribute(
+        "src",
+        new RegExp(previous.publishedVersionId! + "/index.html$"),
+      );
+      await expect(done).toBeChecked();
+      await expect(frame.getByText("临时条目")).toHaveCount(0);
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls++;
+        throw new Error("恢复不应调用模型");
+      };
+      expect(await runNextJob(db, root)).toBe(true);
+      expect(calls).toBe(0);
+      expect(await db.usageLog.count({ where })).toBe(usageBefore);
+      await expect(page.getByText("恢复完成")).toBeVisible({ timeout: 12000 });
+      await expect(bar).toHaveAttribute("value", "100");
+      const restored = await db.version.findUniqueOrThrow({
+        where: { projectId_number: { projectId, number } },
+        include: { job: true },
+      });
+      expect(restored.job).toMatchObject({
+        restoreFromVersionId: first,
+        baseVersionId: previous.publishedVersionId,
+        status: "succeeded",
+      });
+      const source = await db.version.findUniqueOrThrow({
+        where: { id: first },
+      });
+      expect(
+        await readFile(join(restored.sourcePath, framework.app), "utf8"),
+      ).toBe(await readFile(join(source.sourcePath, framework.app), "utf8"));
+      await expect(frame.getByText("未完成")).toHaveCount(0);
+      await expect(done).toBeChecked();
+      await open.click();
+      await expect(rows.first()).toContainText("从 V1 恢复");
+      await page.keyboard.press("Escape");
+      await input.fill("新增截止日期");
+      await input.press("Enter");
+      await expect(bar).toHaveAttribute("value", "0");
+      await publish(number + 1);
+      await expect(frame.getByText("截止日期")).toBeVisible();
+      await expect(frame.getByText("未完成")).toHaveCount(0);
+      await expect(done).toBeChecked();
+      await open.click();
+      await expect(rows).toHaveCount(number + 1);
+      expect(
+        (
+          await db.job.findFirstOrThrow({
+            where: { projectId, baseVersionId: restored.id },
+          })
+        ).status,
+      ).toBe("succeeded");
     } finally {
       globalThis.fetch = fetch;
       process.env = env;

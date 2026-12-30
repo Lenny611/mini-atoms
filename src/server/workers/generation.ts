@@ -1,7 +1,7 @@
 import { frameworkConfig } from "../lib/framework";
 import { resolve } from "node:path";
 import { verifyAndPublish } from "../agent/verify";
-import { VerificationError } from "../agent/build";
+import { buildAndVerify, VerificationError } from "../agent/build";
 import {
   EmptyTaskOutputError,
   generateCandidate,
@@ -10,9 +10,11 @@ import {
 import { ModelOutputError } from "../agent/protocol";
 import { DeepSeekConfigError, DeepSeekRequestError } from "../lib/deepseek";
 import { BudgetExceededError } from "../services/usage.service";
-import { readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import type { PrismaClient } from "@prisma/client";
+import { prepareCandidate } from "../agent/files";
+import { publishVersion } from "../services/version.service";
+import type { Job, PrismaClient } from "@prisma/client";
 import { projectFiles } from "../lib/project-files";
 import { claimNextJob, stopJob, updateProgress } from "../services/job.service";
 
@@ -24,6 +26,11 @@ export async function runNextJob(
 ): Promise<boolean> {
   const job = await claimNextJob(db);
   if (!job) return false;
+
+  if (job.restoreFromVersionId !== null) {
+    await restoreVersion(db, job, dataRoot, mode);
+    return true;
+  }
 
   // A project accepts only one active job. Its latest user message at
   // submission time holds the request, and the published snapshot is immutable.
@@ -122,6 +129,91 @@ export async function runNextJob(
     await stopJob(db, job.id, stopReason(error));
   }
   return true;
+}
+
+// A restore has no generation prompt, model budget or repair loop.
+async function restoreVersion(
+  db: PrismaClient,
+  job: Job,
+  dataRoot: string | undefined,
+  mode: "generate" | "prepare-only",
+) {
+  const { id: jobId, projectId, baseVersionId, restoreFromVersionId } = job;
+  const files = projectFiles(dataRoot);
+  let candidate: string | undefined;
+  try {
+    if (
+      !baseVersionId ||
+      !restoreFromVersionId ||
+      baseVersionId === restoreFromVersionId
+    )
+      throw new Error("恢复版本无效");
+    const source = await db.version.findUniqueOrThrow({
+      where: {
+        id: restoreFromVersionId,
+        projectId,
+        job: { status: "succeeded" },
+        project: {
+          publishedVersionId: baseVersionId,
+          publishedVersion: { job: { status: "succeeded" } },
+        },
+      },
+      select: {
+        sourcePath: true,
+        number: true,
+        project: { select: { framework: true } },
+      },
+    });
+    const framework = frameworkConfig(source.project.framework);
+    const path = await files.existingVersionDirectory(
+      projectId,
+      restoreFromVersionId,
+    );
+    if (
+      !framework ||
+      !source.sourcePath ||
+      resolve(source.sourcePath) !== resolve(path)
+    )
+      throw new Error("恢复来源无效");
+    const dir = await files.candidateDirectory(projectId, jobId);
+    if ((await readdir(dir)).length) throw new Error("候选目录已被占用");
+    candidate = dir;
+    if (
+      !(await updateProgress(db, jobId, `准备恢复 V${source.number}`, 10)) ||
+      mode === "prepare-only"
+    )
+      return;
+    await prepareCandidate(path, candidate, framework);
+    const stages = {
+      typecheck: ["检查代码类型", 35],
+      build: ["构建应用", 65],
+      runtime: ["验证应用启动", 85],
+    } as const;
+    await buildAndVerify(candidate, {
+      framework,
+      async onStage(stage) {
+        const [label, progress] = stages[stage];
+        if (!(await updateProgress(db, jobId, label, progress)))
+          throw new Error("恢复已停止");
+      },
+    });
+    if (!(await updateProgress(db, jobId, "发布恢复版本", 98))) return;
+    await publishVersion(db, jobId, dataRoot, undefined, {
+      baseVersionId,
+      restoreFromVersionId,
+      framework: source.project.framework,
+    });
+  } catch (error) {
+    await stopJob(
+      db,
+      jobId,
+      error instanceof VerificationError
+        ? "历史版本未通过验证，已保留当前版本。"
+        : "无法恢复历史版本，请检查版本记录后重试。",
+    );
+  } finally {
+    if (candidate) await rm(candidate, { recursive: true, force: true });
+  }
 }
 
 function stopReason(error: unknown) {

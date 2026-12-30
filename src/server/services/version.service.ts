@@ -49,16 +49,30 @@ export async function publishVersion(
   jobId: string,
   dataRoot?: string,
   delivery?: Delivery,
+  expectedRestore?: {
+    baseVersionId: string;
+    restoreFromVersionId: string;
+    framework: string;
+  },
 ) {
   const job = await db.job.findUniqueOrThrow({
-    where: { id: jobId, status: "running" },
+    where: {
+      id: jobId,
+      status: "running",
+      ...(expectedRestore && {
+        baseVersionId: expectedRestore.baseVersionId,
+        restoreFromVersionId: expectedRestore.restoreFromVersionId,
+        project: { framework: expectedRestore.framework },
+      }),
+    },
     select: {
       projectId: true,
       baseVersionId: true,
+      restoreFromVersionId: true,
       project: { select: { framework: true } },
     },
   });
-  const { projectId, baseVersionId } = job;
+  const { projectId, baseVersionId, restoreFromVersionId } = job;
   const framework = requireFramework(job.project.framework);
   const files = projectFiles(dataRoot);
   const candidate = await files.candidateDirectory(projectId, jobId);
@@ -69,11 +83,22 @@ export async function publishVersion(
     await prepareCandidate(candidate, sourcePath, framework);
     await copyBuild(join(candidate, "dist"), distPath);
     return await db.$transaction(async (tx) => {
+      const source = restoreFromVersionId
+        ? await tx.version.findUniqueOrThrow({
+            where: {
+              id: restoreFromVersionId,
+              projectId,
+              job: { status: "succeeded" },
+            },
+            select: { number: true },
+          })
+        : null;
       await tx.job.update({
         where: {
           id: jobId,
           projectId,
           baseVersionId,
+          restoreFromVersionId,
           status: "running",
           tasks: { every: { status: "completed" } },
         },
@@ -99,7 +124,9 @@ export async function publishVersion(
           messages: {
             create: {
               role: "assistant",
-              content: versionMessage(delivery),
+              content: source
+                ? `从 V${source.number} 恢复，已创建新版本。`
+                : versionMessage(delivery),
               version: number,
             },
           },

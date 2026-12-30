@@ -1,6 +1,6 @@
 # 012 · F2 版本查看与恢复
 
-**状态**　[核心改造计划](010-core-improvements.md)的 F2，P0。F2.1–F2.4 已接入工作台，F2.5 待验。沿用 [F1](011-multi-framework.md) 确定的项目框架和[单端口预览](../decisions/009-single-port-preview.md)。
+**状态**　[核心改造计划](010-core-improvements.md)的 F2，P0。F2.1–F2.4 已接入工作台，F2.5 离线通过，版本切换与恢复已实测，恢复后增加截止日期仅离线验证。沿用 [F1](011-multi-framework.md) 确定的项目框架和[单端口预览](../decisions/009-single-port-preview.md)。
 
 ## 交付目标
 
@@ -70,10 +70,20 @@ Node.js 22.23.2、npm 10.9.8 和本机 Chrome 下，`npm run check`、`npm run b
 
 [失败测试](../../tests/f2-restore-worker.spec.ts)注入来源目录缺失、符号链接、类型错误、Vite 构建错误和基线变化，验证失败清理和原版保留。另用最小构建产物验证发布事务与回退，V3 失败回到 V2，迟到的 V3 失败通知无法覆盖 V4。
 
-Node.js 22.23.2、npm 10.9.8、本机 Chrome、隔离库和 32147 端口下，`npm run check`、`npm run build:worker`、`npm run build` 通过。`npm run test:backend` 147/147、`npm run test:e2e` 19/19、`npm run test:worker` 6/6 通过。补充构建错误后复跑 `npm run test:backend -- f2-restore-worker` 2/2 通过。未调用付费模型，未部署。旧项目迁移和双框架恢复分开验证，旧项目升级后完整四版流程留待 F2.5。
+Node.js 22.23.2、npm 10.9.8、本机 Chrome、隔离库和 32147 端口下，`npm run check`、`npm run build:worker`、`npm run build` 通过。`npm run test:backend` 147/147、`npm run test:e2e` 19/19、`npm run test:worker` 6/6 通过。补充构建错误后复跑 `npm run test:backend -- f2-restore-worker` 2/2 通过。未调用付费模型，未部署。旧项目迁移和双框架恢复分开验证，旧项目升级后完整四版流程见 F2.5。
 
 ### F2.5 · 联调与交付
 
-- [ ] 按[环境说明](../environment.md)使用临时库、项目目录和空闲端口。运行 `npm run check`、`npm run build`、`npm run build:worker`、`npm run test:backend`，再依次运行 `npm run test:worker` 和 `npm run test:e2e`。新增用例纳入对应套件。
-- [ ] 两套框架分别执行开头的四版流程，核对源码、实际交互、版本指针、任务来源、项目存储和模型用量。补测旧 React 项目升级、关页重开、跨项目隔离、并发冲突与失败回退。
-- [ ] 在本文记录环境、通过数、失败原因及未验项。离线与获授权后的真实验收分列。更新总计划、[使用说明](../../README.md)和[架构](../../Architecture.md)，运行条件变化时同步环境说明。
+- [x] 按[环境说明](../environment.md)使用临时库、项目目录和空闲端口。运行 `npm run check`、`npm run build`、`npm run build:worker`、`npm run test:backend`，再依次运行 `npm run test:worker` 和 `npm run test:e2e`。新增用例纳入对应套件。
+- [x] 两套框架分别执行开头的四版流程，核对源码、实际交互、版本指针、任务来源、项目存储和模型用量。补测旧 React 项目升级、关页重开、跨项目隔离、并发冲突与失败回退。
+- [x] 在本文记录环境、通过数、失败原因及未验项。离线与获授权后的真实验收分列。更新总计划、[使用说明](../../README.md)和[架构](../../Architecture.md)，运行条件变化时同步环境说明。
+
+**F2.5 离线验收记录**　使用 Node.js 22.23.2、npm 10.9.8 和本机 Chrome。数据库和项目目录均使用临时副本或测试数据。模型响应由测试提供，类型检查、构建、浏览器挂载和交互使用实际实现。
+
+- **旧项目升级**　在 32148 端口用一次性 Playwright 用例复用[双框架工作台流程](../../tests/framework-preview.spec.ts)。先在临时库部署前五次迁移，写入无框架字段的 React 待办 V1、成功任务、游客和发布指针，准备可运行的源码及构建产物。再部署框架和恢复来源两次迁移，验证默认 React、原 V1 指针、旧任务空恢复来源和外键完整性。该专项 1/1 通过，未加入常规套件的通过数。
+- **四版操作**　升级后打开 V1，添加、勾选、删除并刷新。追加未完成筛选得到 V2，试用 V1 时增删不改变正式数据。确认恢复后 V3 入口文件与 V1 一致，来源为 V1、基线为 V2，未发出模型请求或增加用量记录。追加截止日期得到 V4，基线为 V3。四版倒序可查，刷新后勾选状态和截止日期输入仍在。Vue 3 从新项目走通相同四版流程。新 React 项目另覆盖跨标签页先发布 V3 再恢复和修改的五版流程。
+- **失败与并发**　[受理](../../tests/f2-restore.spec.ts)、[重开](../../tests/restore.spec.ts)、[发布保护](../../tests/f2-restore-worker.spec.ts)及[预览联调](../../tests/preview.spec.ts)分别覆盖跨项目与游客隔离、重复提交、确认过期、关页重开、构建失败、启动回退与迟到通知。
+
+**回归结果**　`npm run db:generate`、`npm run check`、`npm run build` 和 `npm run build:worker` 通过。`npm run test:backend` 147/147 通过。生产构建在 32147 端口运行 `npm run test:worker` 首轮 5/6，Vue 3 模拟历史入口 404 时等待失败提示超过测试时限，原因未确认。保持原断言和超时设置，使用新临时库全套复跑 6/6 通过。随后 `npm run test:e2e` 19/19 通过。
+
+**本地体验验收**　用户确认已完成应用创建、增加筛选、试用与切换历史版本、恢复为新版本和数据保留检查。恢复后继续要求「增加截止日期」未手动验证，该步骤已在 React 和 Vue 3 离线联调中通过。未部署线上环境。

@@ -1,5 +1,7 @@
+import { withExecutor } from "./connection";
 import { VerificationError } from "../agent/build";
 import {
+  encodeControl,
   readEvent,
   SandboxError,
   type SandboxReader,
@@ -58,4 +60,33 @@ export async function readSandboxResult(
         throw new VerificationError(message.stage, message.diagnostic);
     }
   }
+}
+
+export async function runSandbox(
+  request: SandboxRequest,
+  contents: ReadonlyMap<string, Buffer>,
+  options: {
+    signal?: AbortSignal;
+    onStage?: (stage: SandboxStage) => Promise<void>;
+  } = {},
+) {
+  const frame = encodeControl(request);
+  if (
+    request.files.length !== contents.size ||
+    request.files.some(
+      ({ path, bytes }) => contents.get(path)?.length !== bytes,
+    )
+  )
+    throw new SandboxError();
+  const timeout = AbortSignal.timeout(
+    request.operation === "compile" ? 75_000 : 45_000,
+  );
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout])
+    : timeout;
+  return withExecutor("serve", signal, async (socket, read) => {
+    socket.write(frame);
+    for (const { path } of request.files) socket.write(contents.get(path)!);
+    return readSandboxResult(read, request, options.onStage);
+  });
 }

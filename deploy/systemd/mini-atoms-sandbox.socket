@@ -1,0 +1,15 @@
+[Unit]
+Description=mini-atoms local sandbox requests
+
+[Socket]
+ListenStream=/run/mini-atoms/sandbox.sock
+DirectoryMode=0755
+SocketUser=root
+SocketGroup=mini-atoms-build
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

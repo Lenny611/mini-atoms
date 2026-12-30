@@ -1,0 +1,45 @@
+#!/bin/bash -p
+# Installed root:root 0755 outside the release tree. Never consume socket data.
+exec </dev/null 2>/dev/null
+set -eu
+umask 077
+[[ $EUID == 0 && $# == 1 && ${INVOCATION_ID:-} =~ ^[0-9a-f]{32}$ ]] || exit 1
+
+# Only the kernel-provided v1 paths of this socket-activated instance qualify.
+memory=
+pids=
+while IFS=: read -r hierarchy controllers path; do
+    case ",$controllers," in
+        *,memory,*) memory=$path ;;
+        *,pids,*) pids=$path ;;
+    esac
+done </proc/self/cgroup
+[[ $memory =~ ^/system\.slice/mini-atoms-sandbox@[0-9]+-[0-9]+-[0-9]+\.service$ ]] || exit 1
+[[ $pids == "$memory" ]] || exit 1
+
+lock=/run/mini-atoms/sandbox.active
+token=$INVOCATION_ID:$memory
+case "$1" in
+    enter)
+        # Never replace a marker left behind by a previous or concurrent unit.
+        set -C
+        printf '%s\n' "$token" >"$lock" || exit 1
+        set +C
+        group=/sys/fs/cgroup/memory$memory
+        limit=805306368
+        read -r ram <"$group/memory.limit_in_bytes" || exit 1
+        [[ $ram == "$limit" && -f $group/memory.memsw.limit_in_bytes ]] || exit 1
+        printf '%s\n' "$limit" >"$group/memory.memsw.limit_in_bytes" || exit 1
+        read -r combined <"$group/memory.memsw.limit_in_bytes" || exit 1
+        [[ $combined == "$limit" ]] || exit 1
+        ;;
+    leave)
+        # At this point systemd must have reaped the entire instance except us.
+        read -r owner <"$lock" || exit 1
+        [[ $owner == "$token" ]] || exit 1
+        read -r remaining <"/sys/fs/cgroup/pids$pids/pids.current" || exit 1
+        [[ $remaining == 1 ]] || exit 1
+        exec /bin/rm -- "$lock"
+        ;;
+    *) exit 1 ;;
+esac

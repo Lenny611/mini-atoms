@@ -1,6 +1,6 @@
 # 013 · F3 构建沙箱隔离
 
-**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1、F3.2 离线通过。
+**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.3 离线通过，F3.3 待 Linux 实测。
 
 ## 交付目标
 
@@ -130,6 +130,14 @@
 - macOS arm64，Node.js 22.23.2，npm 10.9.8。在临时副本空输出目录执行 `npm run build:worker`，确认独立入口未加载 local-env、Prisma、模型模块或宿主构建器。未设置浏览器通道时，旧缓存 1217 未被选用，本机选中 Chrome。分别移除两框架的 Oxide 二进制文件、样式入口，均返回 dependency。
 - 首次 Web 构建发现测试子进程缺少 NODE_ENV，后续检查发现测试生成的 JS 被 ESLint 扫描。已限定测试环境并在用例结束时清理临时发布目录。复验 `npm run test:backend -- f3-` 通过 12/12，含 [F3.2 四项](../../tests/f3-runtime.spec.ts)。`npm run check`、`npm run build:worker` 和 `npm run build` 均通过。
 - Linux 浏览器和字体使用模拟文件验证目录与版本检查。实际 Linux 发布目录、只读挂载、编译与浏览器启动未验，随 F3.3–F3.5 实施。本次未接入生产入口，未调用真实模型。
+
+### F3.3 · 本地开发及离线验证通过，Linux 验收待安排
+
+[Worker 客户端](../../src/server/sandbox/worker.ts)经[套接字](../../src/server/sandbox/connection.ts)请求[固定服务](../../deploy/systemd/mini-atoms-sandbox@.service)。[启动脚本](../../deploy/systemd/mini-atoms-sandbox-guard)核对实例归属后设置 memsw，以实例标记防止未确认回收时进入下一次执行。[执行器](../../src/server/sandbox/executor.ts)先[核验权限和限额](../../src/server/sandbox/limits.ts)，再发送握手。只允许在发送请求前的空握手阶段有限重连。业务和[测试探针](../../src/server/sandbox/probe.ts)使用不同握手，业务模式在接入编译及运行验证前返回 unavailable。现有生产构建流程未切换。
+
+- macOS arm64，Node.js 22.23.2，npm 10.9.8。首次监听临时 Unix 套接字被本地工具权限限制，经授权在临时目录复验。主 Agent 执行 `npm run test:backend -- f3- --workers=1` 通过 18/18，含 [F3.3 六项](../../tests/f3-executor.spec.ts)。真实本地套接字覆盖分段收发、断连、超时、重连及业务拒绝，使用模拟限额和探针。另以子进程确认 fd 0 可双向通信。
+- `npm run check`、`npm run build:worker`、`npm run build`、脚本 `bash -n` 通过。启动脚本在临时文件模拟的控制组中验证错误归属、限额异常、重复进入、跨实例清锁和进程残留。未写入系统控制组。
+- 按用户安排，保留 F3.3 的 Linux 验收项。按[测试机步骤](../environment.md#f33-隔离测试机验收待执行)检查实际单元兼容性、授权、隔离、超限与回收。系统单元尚未安装，未访问生产 ECS，未调用模型。
 
 ### 后续验收
 

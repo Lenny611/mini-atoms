@@ -1,0 +1,46 @@
+[Unit]
+Description=mini-atoms single sandbox stage
+RefuseManualStart=yes
+
+[Service]
+Type=simple
+Slice=system.slice
+User=mini-atoms-sandbox
+Group=mini-atoms-sandbox
+WorkingDirectory=/opt/mini-atoms/sandbox
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+UnsetEnvironment=DEEPSEEK_API_KEY DATABASE_URL NODE_OPTIONS NODE_PATH
+UMask=0077
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+
+# Only these two fixed, administrator-owned hooks run with elevated privileges.
+ExecStartPre=+/usr/local/libexec/mini-atoms-sandbox-guard enter
+ExecStart=/usr/local/bin/node out/worker/server/sandbox/executor.js --serve
+ExecStopPost=+/usr/local/libexec/mini-atoms-sandbox-guard leave
+TimeoutStartSec=5s
+RuntimeMaxSec=120s
+TimeoutStopSec=3s
+KillMode=control-group
+SendSIGKILL=yes
+Restart=no
+
+CPUQuota=100%
+MemoryLimit=768M
+TasksMax=128
+LimitCORE=0
+LimitNOFILE=4096
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+InaccessiblePaths=/run/mini-atoms -/etc/mini-atoms
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,size=128M,mode=1777
+TemporaryFileSystem=/dev/shm:rw,nosuid,nodev,size=128M,mode=1777
+# Allow the nested user and mount namespaces required by bwrap and Chromium.
+SystemCallFilter=~@reboot @swap @module

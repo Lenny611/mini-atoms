@@ -36,6 +36,27 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F3.3 隔离测试机验收（待执行）
+
+仅供获准的 systemd 239、cgroup v1 隔离测试机使用。测试发布目录不放业务数据库、项目或密钥。当前 Worker 尚未调用执行器，生产机不安装本节单元。
+
+1. 在 `/opt/mini-atoms/sandbox` 准备下节所述的独立发布目录。管理员持有运行文件，仅给独立非特权账号及同名组 `mini-atoms-sandbox` 必要的读和执行权限。另建 `mini-atoms-build` 调用组，保持成员列表为空。
+2. 将[启动与回收脚本](../deploy/systemd/mini-atoms-sandbox-guard)以 root:root、0755 安装在 `/usr/local/libexec/`。将[套接字](../deploy/systemd/mini-atoms-sandbox.socket)和[服务模板](../deploy/systemd/mini-atoms-sandbox@.service)放到测试机的 `/etc/systemd/system/`。仅 [Worker 附加配置](../deploy/systemd/mini-atoms-worker.service.d/sandbox.conf)授予调用组，禁止将共享账号加入系统组或给 Web 配置该组。
+3. 仅在测试机为服务模板增加临时覆盖配置。在 [Service] 段设置合成变量 `Environment=F3_FAKE_SECRET=sentinel`，先写空的 `ExecStart=`，再复制模板的 ExecStart 并将末尾的 `--serve` 替换成 `--probe`。用 `systemd-analyze verify` 检查两份单元，重载测试机单元后只启动套接字。探针与业务使用不同握手。测试时无需启动业务 Worker。
+
+将同一版本的客户端和依赖放入双方可读的测试发布目录 `/opt/mini-atoms/current`，保持执行器专用目录的权限。用以下两条命令分别模拟 Web 和 Worker 的服务身份。第一条应非零退出且不创建服务实例，第二条应成功。可先执行第二条作为对照。两个客户端都要能读取探针客户端文件，避免把文件访问错误误当作套接字拒绝。
+
+```sh
+systemd-run --wait --pipe -p User=mini-atoms -p Group=mini-atoms \
+  /usr/local/bin/node /opt/mini-atoms/current/out/worker/server/sandbox/executor.js --probe-client
+systemd-run --wait --pipe -p User=mini-atoms -p Group=mini-atoms -p SupplementaryGroups=mini-atoms-build \
+  /usr/local/bin/node /opt/mini-atoms/current/out/worker/server/sandbox/executor.js --probe-client
+```
+
+按[验收计划](plans/013-build-sandbox.md#f33--限制执行权限与回收资源)核对实际控制组和挂载。挂起期间通过 `systemctl list-units "mini-atoms-sandbox@*.service"` 找到测试实例，以 `systemctl show` 的 MainPID 核对 /proc 下该进程的 cgroup、mountinfo 和 status。确认 CPU 配额与周期相等、memory 和 memsw 各为 805306368、pids.max 为 128，/tmp 和 /dev/shm 各为独立的 128 MiB tmpfs。分别用 `--probe-fail`、`--probe-hang` 测异常退出和超时，另在挂起时仅终止测试客户端模拟断连。每次修改覆盖配置后重载测试机单元。逐次确认实例退出、进程与暂存文件消失、无关服务未受影响，再换回正常探针复测。测试结束停止测试套接字并撤销探针覆盖配置。
+
+若 `/run/mini-atoms/sandbox.active` 残留，暂停接收请求。管理员停用套接字、核实所有执行实例和对应控制组均无进程、确认暂存资源已回收后才可移除残留标记。不能仅凭标记年龄判断。
+
 ## F3.2 沙箱运行文件静态检查
 
 本节供准备隔离测试环境时使用。当前 Worker 尚未切换到沙箱。macOS 无需安装 Bubblewrap，使用上文的两套模板和本机 Chrome 或 Playwright 配套的 Chromium，运行 `npm run test:backend -- f3-runtime` 检查本地依赖和执行器编译入口。

@@ -1,6 +1,8 @@
 import { withExecutor } from "./connection";
+import { type SealedDist, withSealedDist } from "./artifacts";
 import { VerificationError } from "../agent/build";
 import {
+  createRequest,
   encodeControl,
   readEvent,
   SandboxError,
@@ -62,13 +64,15 @@ export async function readSandboxResult(
   }
 }
 
+type ExecutionOptions = {
+  signal?: AbortSignal;
+  onStage?: (stage: SandboxStage) => Promise<void>;
+};
+
 export async function runSandbox(
   request: SandboxRequest,
   contents: ReadonlyMap<string, Buffer>,
-  options: {
-    signal?: AbortSignal;
-    onStage?: (stage: SandboxStage) => Promise<void>;
-  } = {},
+  options: ExecutionOptions = {},
 ) {
   const frame = encodeControl(request);
   if (
@@ -89,4 +93,21 @@ export async function runSandbox(
     for (const { path } of request.files) socket.write(contents.get(path)!);
     return readSandboxResult(read, request, options.onStage);
   });
+}
+
+export async function withSandboxBuild<T>(
+  task: Pick<SandboxRequest, "jobId" | "framework" | "round">,
+  sources: ReadonlyMap<string, Buffer>,
+  consume: (dist: SealedDist) => Promise<T>,
+  options: ExecutionOptions = {},
+) {
+  const request = createRequest({
+    ...task,
+    operation: "compile",
+    files: Array.from(sources, ([path, data]) => ({
+      path,
+      bytes: data.length,
+    })),
+  });
+  return withSealedDist(await runSandbox(request, sources, options), consume);
 }

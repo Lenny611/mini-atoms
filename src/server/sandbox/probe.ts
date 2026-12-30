@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { isolation, supervise } from "./bubblewrap";
 import { once } from "node:events";
 import { readlinkSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -75,36 +75,10 @@ function inside() {
 
 function probeArguments(root: string, mode: Probe, port: number) {
   return [
-    "--die-with-parent",
-    "--new-session",
-    "--unshare-user",
-    "--unshare-pid",
-    "--unshare-ipc",
-    "--unshare-net",
-    "--unshare-uts",
-    "--cap-drop",
-    "ALL",
-    "--ro-bind",
-    "/usr/lib64",
-    "/usr/lib64",
-    "--symlink",
-    "usr/lib64",
-    "/lib64",
-    "--ro-bind",
-    process.execPath,
-    "/node",
+    ...isolation,
     "--ro-bind",
     join(root, "marker"),
     "/marker",
-    "--proc",
-    "/proc",
-    "--dev",
-    "/dev",
-    "--bind",
-    "/dev/shm",
-    "/dev/shm",
-    "--remount-ro",
-    "/dev",
     "--bind",
     join(root, "work"),
     "/work",
@@ -123,44 +97,6 @@ function probeArguments(root: string, mode: Probe, port: number) {
   ];
 }
 
-async function supervise(args: string[], signal: AbortSignal) {
-  signal.throwIfAborted();
-  const child = spawn("/usr/bin/bwrap", args, {
-    detached: true,
-    cwd: "/",
-    env: { PATH: "/usr/bin:/bin", NODE_ENV: "production" },
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const kill = () => {
-    if (child.pid && child.exitCode === null && child.signalCode === null) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
-    }
-  };
-  signal.addEventListener("abort", kill, { once: true });
-  let output = "";
-  let overflow = false;
-  child.stdout.on("data", (chunk: Buffer) => {
-    if (output.length + chunk.length > 8) {
-      overflow = true;
-      kill();
-      return;
-    }
-    output += chunk.toString("ascii");
-  });
-  try {
-    const [code] = await once(child, "close");
-    signal.throwIfAborted();
-    if (overflow || code !== 0 || output !== "isolated")
-      throw new SandboxError("unavailable");
-  } finally {
-    signal.removeEventListener("abort", kill);
-  }
-}
-
 export async function runProbe(mode: Probe, signal: AbortSignal) {
   if (process.env.F3_FAKE_SECRET !== "sentinel")
     throw new SandboxError("configuration");
@@ -176,7 +112,12 @@ export async function runProbe(mode: Probe, signal: AbortSignal) {
     await once(listener, "listening");
     const address = listener.address();
     if (!address || typeof address === "string") throw new SandboxError();
-    await supervise(probeArguments(root, mode, address.port), signal);
+    const { code, output } = await supervise(
+      probeArguments(root, mode, address.port),
+      signal,
+    );
+    if (code !== 0 || output !== "isolated")
+      throw new SandboxError("unavailable");
     if ((await readFile(join(root, "marker"), "utf8")) !== "visible")
       throw new SandboxError();
   } finally {

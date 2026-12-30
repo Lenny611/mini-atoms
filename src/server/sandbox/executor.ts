@@ -1,5 +1,6 @@
 import { Socket } from "node:net";
 import { finish, GREETING, probeClient, socketReader } from "./connection";
+import { ApplicationFailure, compileSandbox } from "./compile";
 import { checkService } from "./limits";
 import { runProbe, type Probe } from "./probe";
 import { encodeControl, readRequest, SandboxError } from "./protocol";
@@ -12,6 +13,7 @@ export async function serve(
   mode: Mode,
   check = checkService,
   probe = runProbe,
+  compile = compileSandbox,
 ) {
   const stop = new AbortController();
   const abort = () => {
@@ -26,22 +28,52 @@ export async function serve(
     const read = socketReader(socket);
     socket.write(mode === "serve" ? GREETING.serve : GREETING.probe);
     if (mode === "serve") {
-      // The real build handlers arrive in F3.4 and F3.5. Never let the probe
-      // produce a business success, even if a deployment mixes service modes.
-      const { message } = await readRequest(read);
+      const { message, contents } = await readRequest(read);
       const { jobId, round, framework, operation, executionId } = message;
-      await finish(
-        socket,
+      const id = { jobId, round, framework, operation, executionId };
+      void read(1).then(abort, abort);
+      let files: Map<string, Buffer>;
+      try {
+        if (operation !== "compile") throw new SandboxError("unavailable");
+        files = await compile(message, contents, stop.signal, (stage) => {
+          socket.write(encodeControl({ ...id, type: "progress", stage }));
+        });
+      } catch (error) {
+        stop.signal.throwIfAborted();
+        const reason = error instanceof SandboxError ? error.reason : "unknown";
+        await finish(
+          socket,
+          encodeControl(
+            error instanceof ApplicationFailure
+              ? {
+                  ...id,
+                  type: "application",
+                  stage: error.stage,
+                  diagnostic: error.message,
+                }
+              : reason === "stopped"
+                ? { ...id, type: "stopped" }
+                : { ...id, type: "infrastructure", reason },
+          ),
+        );
+        return;
+      }
+      stop.signal.throwIfAborted();
+      socket.write(
         encodeControl({
-          type: "infrastructure",
-          reason: "unavailable",
-          jobId,
-          round,
-          framework,
-          operation,
-          executionId,
+          ...id,
+          type: "success",
+          exited: true,
+          complete: true,
+          cleaned: true,
+          files: Array.from(files, ([path, data]) => ({
+            path,
+            bytes: data.length,
+          })),
         }),
       );
+      for (const data of files.values()) socket.write(data);
+      await finish(socket, "");
       return;
     }
     if ((await read(5)).toString() !== "probe") throw new SandboxError();

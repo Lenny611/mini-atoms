@@ -7,6 +7,12 @@ import { z } from "zod";
 import { FRAMEWORKS, type Framework } from "../lib/framework";
 import { SandboxError } from "./protocol";
 
+export const driverFiles = [
+  "sandbox/compile-entry.js",
+  "agent/source-policy.js",
+  "lib/framework.js",
+];
+
 const lockSchema = z.object({
   packages: z.record(
     z.string(),
@@ -240,6 +246,8 @@ export async function checkRuntime(
       executor = await file(
         join(root, "out/worker/server/sandbox/executor.js"),
       );
+      for (const entry of driverFiles)
+        await file(join(root, "out/worker/server", entry));
       await file("/usr/bin/bwrap", true);
     } catch {
       throw new SandboxError("dependency");

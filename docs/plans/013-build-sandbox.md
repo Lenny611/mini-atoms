@@ -1,6 +1,6 @@
 # 013 · F3 构建沙箱隔离
 
-**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.3 离线通过，F3.3 待 Linux 实测。
+**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.4 离线通过，F3.3、F3.4 待 Linux 实测。
 
 ## 交付目标
 
@@ -133,11 +133,21 @@
 
 ### F3.3 · 本地开发及离线验证通过，Linux 验收待安排
 
-[Worker 客户端](../../src/server/sandbox/worker.ts)经[套接字](../../src/server/sandbox/connection.ts)请求[固定服务](../../deploy/systemd/mini-atoms-sandbox@.service)。[启动脚本](../../deploy/systemd/mini-atoms-sandbox-guard)核对实例归属后设置 memsw，以实例标记防止未确认回收时进入下一次执行。[执行器](../../src/server/sandbox/executor.ts)先[核验权限和限额](../../src/server/sandbox/limits.ts)，再发送握手。只允许在发送请求前的空握手阶段有限重连。业务和[测试探针](../../src/server/sandbox/probe.ts)使用不同握手，业务模式在接入编译及运行验证前返回 unavailable。现有生产构建流程未切换。
+[Worker 客户端](../../src/server/sandbox/worker.ts)经[套接字](../../src/server/sandbox/connection.ts)请求[固定服务](../../deploy/systemd/mini-atoms-sandbox@.service)。[启动脚本](../../deploy/systemd/mini-atoms-sandbox-guard)核对实例归属后设置 memsw，以实例标记防止未确认回收时进入下一次执行。[执行器](../../src/server/sandbox/executor.ts)先[核验权限和限额](../../src/server/sandbox/limits.ts)，再发送握手。只允许在发送请求前的空握手阶段有限重连。业务和[测试探针](../../src/server/sandbox/probe.ts)使用不同握手，F3.3 提交时业务模式返回 unavailable。现有生产构建流程未切换。
 
 - macOS arm64，Node.js 22.23.2，npm 10.9.8。首次监听临时 Unix 套接字被本地工具权限限制，经授权在临时目录复验。主 Agent 执行 `npm run test:backend -- f3- --workers=1` 通过 18/18，含 [F3.3 六项](../../tests/f3-executor.spec.ts)。真实本地套接字覆盖分段收发、断连、超时、重连及业务拒绝，使用模拟限额和探针。另以子进程确认 fd 0 可双向通信。
 - `npm run check`、`npm run build:worker`、`npm run build`、脚本 `bash -n` 通过。启动脚本在临时文件模拟的控制组中验证错误归属、限额异常、重复进入、跨实例清锁和进程残留。未写入系统控制组。
 - 按用户安排，保留 F3.3 的 Linux 验收项。按[测试机步骤](../environment.md#f33-隔离测试机验收待执行)检查实际单元兼容性、授权、隔离、超限与回收。系统单元尚未安装，未访问生产 ECS，未调用模型。
+
+### F3.4 · 编译与产物校验离线通过，Linux 待验
+
+[执行器](../../src/server/sandbox/executor.ts)已处理 compile 请求，verify 留到 F3.5。[编译沙箱](../../src/server/sandbox/compile.ts)只读提供本轮源码、对应模板的依赖及三个固定入口文件。[编译入口](../../src/server/sandbox/compile-entry.ts)复用[源码策略](../../src/server/agent/source-policy.ts)，再依次运行 tsc 或 vue-tsc 和 Vite。编译器标准输出与控制消息分开，阶段超时及未知故障不触发修复。
+
+[产物检查](../../src/server/sandbox/artifacts.ts)核对 HTML、Vite 清单中静态及动态依赖和实际文件，剔除清单，仅回传允许的预览文件。Worker 私有暂存记录各文件的 SHA-256 摘要，读取暂存或复查未发布副本时核对文件集合与内容。清单检查无法证明应用行为，后续仍需浏览器验证。生产构建与发布入口在 F3.6 切换。
+
+- macOS arm64，Node.js 22.23.2，npm 10.9.8，Chrome。临时副本运行 `npm run test:backend -- --workers=3`，173/173 通过，含 F3 的 26 项。新增 [双框架编译](../../tests/f3-compile.spec.ts)、[产物封存](../../tests/f3-artifacts.spec.ts)和[套接字编译消息](../../tests/f3-executor.spec.ts)共 8 项。原 React、Vue 表单在原有构建路径均通过交互回归。
+- 新驱动使用可信样本在本机实际执行类型检查和 Vite。Vue 初始占位模板缺少生成规范要求的 script setup，按既有策略在类型检查前拒绝，使用合规组件通过。两框架真实产物均含 HTML、入口脚本、动态 App 脚本和 CSS，复查通过。套接字测试模拟编译返回，验证成功和超时分类。
+- 首次工程检查发现回调名 use 触发 React Hook 规则，改名后 `npm run check`、`npm run build:worker`、`npm run build` 通过。未访问服务器或调用真实模型。Linux 只读挂载、实际编译与超限回收未验。
 
 ### 后续验收
 

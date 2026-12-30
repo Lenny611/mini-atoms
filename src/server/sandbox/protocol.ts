@@ -76,6 +76,10 @@ function validFiles(entries: z.infer<typeof files>, framework?: Framework) {
         entries.some((file) => file.path.endsWith(".js"));
 }
 
+export function assertDistFiles(entries: z.infer<typeof files>) {
+  if (!validFiles(parse(files, entries))) throw new SandboxError();
+}
+
 const request = z
   .strictObject({ ...identity, files })
   .refine((value) =>

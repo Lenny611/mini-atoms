@@ -36,6 +36,10 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F3.4 编译与产物检查
+
+运行 `npm run test:backend -- f3-compile f3-artifacts f3-executor --workers=1`。本地使用可信样本和临时目录，需允许监听临时 Unix 套接字。测试不依赖 Linux 单元。发布目录需保留 `npm run build:worker` 生成的 `out/worker/server/` 下的 `sandbox/compile-entry.js`、`agent/source-policy.js` 和 `lib/framework.js`。Vite 生成的 `.vite/manifest.json` 仅供清点，不进入预览。
+
 ## F3.3 隔离测试机验收（待执行）
 
 仅供获准的 systemd 239、cgroup v1 隔离测试机使用。测试发布目录不放业务数据库、项目或密钥。当前 Worker 尚未调用执行器，生产机不安装本节单元。

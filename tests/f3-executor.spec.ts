@@ -179,15 +179,15 @@ test("F3.3 客户端断开或发送多余字节时停止探针", async () => {
   }
 });
 
-test("F3.3 未接入构建时业务连接返回基础设施错误，不执行探针", async () => {
+test("F3.3 未接入浏览器验证时业务连接返回基础设施错误，不执行探针", async () => {
   const request = createRequest({
     jobId: randomUUID(),
     round: 0,
     framework: "react",
-    operation: "compile",
+    operation: "verify",
     files: [
-      { path: "src/App.tsx", bytes: 3 },
-      { path: "src/styles.css", bytes: 0 },
+      { path: "index.html", bytes: 1 },
+      { path: "assets/main.js", bytes: 2 },
     ],
   });
   let probed = false;
@@ -209,7 +209,7 @@ test("F3.3 未接入构建时业务连接返回基础设施错误，不执行探
           AbortSignal.timeout(2000),
           async (socket, read) => {
             socket.write(encodeControl(request));
-            socket.write("中");
+            socket.write("abc");
             return readSandboxResult(read, request);
           },
           path,
@@ -218,6 +218,72 @@ test("F3.3 未接入构建时业务连接返回基础设施错误，不执行探
       expect(probed).toBe(false);
     },
   );
+});
+
+test("F3.4 编译连接传递源码、阶段进度和产物，超时不触发模型修复", async () => {
+  const request = createRequest({
+    jobId: randomUUID(),
+    round: 1,
+    framework: "vue3",
+    operation: "compile",
+    files: [
+      { path: "src/App.vue", bytes: 3 },
+      { path: "src/styles.css", bytes: 0 },
+    ],
+  });
+  const output = new Map([
+    [
+      "index.html",
+      Buffer.from('<script type="module" src="./assets/main.js"></script>'),
+    ],
+    ["assets/main.js", Buffer.from('console.log("已加载")')],
+  ]);
+  for (const timeout of [false, true]) {
+    const stages: string[] = [];
+    await unix(
+      (socket) => {
+        void serve(
+          socket,
+          "serve",
+          async () => instance,
+          undefined,
+          async (message, contents, signal, progress) => {
+            expect(message).toEqual(request);
+            expect(contents.get("src/App.vue")?.toString()).toBe("中");
+            expect(signal.aborted).toBe(false);
+            progress("typecheck");
+            if (timeout) throw new SandboxError("timeout");
+            progress("build");
+            return output;
+          },
+        );
+      },
+      async (path) => {
+        const result = withExecutor(
+          "serve",
+          AbortSignal.timeout(2000),
+          async (socket, read) => {
+            socket.write(encodeControl(request));
+            socket.write("中");
+            return readSandboxResult(read, request, async (stage) => {
+              stages.push(stage);
+            });
+          },
+          path,
+        );
+        if (timeout) {
+          await expect(result).rejects.toMatchObject({
+            name: "SandboxError",
+            reason: "timeout",
+          });
+          expect(stages).toEqual(["typecheck"]);
+        } else {
+          expect(await result).toEqual(output);
+          expect(stages).toEqual(["typecheck", "build"]);
+        }
+      },
+    );
+  }
 });
 
 test("F3.3 连接后没有握手也受总超时限制", async () => {

@@ -6,6 +6,7 @@ import {
   projectAccepted,
   projectList,
   projectDetails,
+  restoreVersionInput,
 } from "@/shared/schemas/projects";
 
 export class ProjectError extends Error {
@@ -98,6 +99,24 @@ export function submitChange(projectId: string, prompt: string) {
     prompt,
     `/api/projects/${encodeURIComponent(projectId)}/jobs`,
     projectId,
+  );
+}
+
+export function restoreVersion(
+  projectId: string,
+  versionId: string,
+  expectedPublishedVersionId: string,
+) {
+  return request(
+    projectAccepted.refine((result) => result.projectId === projectId),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        restoreVersionInput.parse({ expectedPublishedVersionId }),
+      ),
+    },
+    `/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}/restore`,
   );
 }
 

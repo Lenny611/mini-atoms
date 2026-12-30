@@ -70,6 +70,9 @@ export function VersionHistory({
           <ol className="overflow-y-auto overscroll-contain">
             {versions.map((version) => {
               const viewing = version.id === mountedVersionId;
+              const origin = version.restoredFromNumber
+                ? `从 V${version.restoredFromNumber} 恢复`
+                : undefined;
               return (
                 <li
                   key={version.id}
@@ -119,7 +122,10 @@ export function VersionHistory({
                     </time>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground wrap-anywhere">
-                    {version.description || "暂无交付说明"}
+                    {origin && !version.description?.includes(origin) && (
+                      <span className="block">{origin}</span>
+                    )}
+                    {version.description || (!origin && "暂无交付说明")}
                   </p>
                 </li>
               );

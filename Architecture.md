@@ -37,9 +37,12 @@ flowchart LR
 | `POST /api/projects` | 创建项目并提交首次需求 |
 | `POST /api/projects/:id/jobs` | 以当前发布版本为基线提交修改 |
 | `GET /api/projects/:id` | 返回对话、活动任务、最近结束的任务和当前版本，供工作台轮询与重开 |
+| `POST /api/projects/:id/versions/:versionId/restore` | 校验历史来源及确认时的发布基线，成功返回 202 和恢复任务标识 |
 | `POST /api/projects/:id/versions/:versionId/failure` | 上报预览启动失败，服务端核验后决定是否回退 |
 
-[受理事务](src/server/services/project.service.ts)核对游客归属、活动任务与项目额度，保存用户消息和排队任务。成功返回 HTTP 202 和项目、任务 ID。同项目已有活动任务时返回 409，项目不存在或无权访问时返回 404。
+恢复任务将历史来源记入 `Job.restoreFromVersionId`，确认时的发布版记入 `Job.baseVersionId`。两者均通过项目与版本联合外键约束。恢复不追加用户需求，也不调用模型。详见[决策 026](docs/decisions/026-restore-job.md)。
+
+普通生成的[受理事务](src/server/services/project.service.ts)核对游客归属、活动任务与项目额度，保存用户消息和排队任务。成功返回 HTTP 202 和项目、任务 ID。同项目已有活动任务时返回 409，项目不存在或无权访问时返回 404。
 
 [Worker](src/server/workers/main.ts)按创建顺序查找任务，仅当状态仍为 `queued` 时才能原子更新为 `running`。工作台读取持久化状态，刷新或重开不会再次提交需求。
 

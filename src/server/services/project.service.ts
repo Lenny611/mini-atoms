@@ -43,6 +43,7 @@ export function appendMessage(
 }
 
 const activeStatuses = ["queued", "running"];
+const restoreSource = { select: { number: true } } as const;
 
 export function listProjects(db: Prisma.TransactionClient, guestId: string) {
   return db.project.findMany({
@@ -73,7 +74,12 @@ export async function getProjectDetails(
         versions: {
           where: { job: { status: "succeeded" } },
           orderBy: { number: "desc" },
-          select: { id: true, number: true, createdAt: true },
+          select: {
+            id: true,
+            number: true,
+            createdAt: true,
+            job: { select: { restoreFromVersion: restoreSource } },
+          },
         },
         messages: {
           orderBy: { createdAt: "asc" },
@@ -89,6 +95,7 @@ export async function getProjectDetails(
             progress: true,
             stage: true,
             reason: true,
+            restoreFromVersion: restoreSource,
             output: { select: { id: true, number: true } },
           },
         },
@@ -124,17 +131,23 @@ export async function getProjectDetails(
         : null;
   return {
     ...details,
-    versions: versions.map(({ id, number, createdAt }) => ({
+    versions: versions.map(({ id, number, createdAt, job }) => ({
       id,
       number,
       createdAt: createdAt.toISOString(),
       description: descriptions.get(number),
+      restoredFromNumber: job.restoreFromVersion?.number,
     })),
     messages: messages.map(({ version, ...message }) =>
       version === null ? message : { ...message, version },
     ),
     activeJob: active
-      ? { id: active.id, progress: active.progress, stage: active.stage }
+      ? {
+          id: active.id,
+          progress: active.progress,
+          stage: active.stage,
+          restoreFromNumber: active.restoreFromVersion?.number,
+        }
       : null,
     lastJob,
   };
@@ -145,6 +158,7 @@ export class PromptError extends Error {
     readonly code:
       | "PROJECT_NOT_FOUND"
       | "JOB_ACTIVE"
+      | "VERSION_CONFLICT"
       | "FRAMEWORK_CONFLICT"
       | "UNSUPPORTED_FRAMEWORK"
       | "FRAMEWORK_CHANGE",
@@ -176,6 +190,69 @@ function promptFramework(content: string, current?: string): Framework {
   return requested;
 }
 
+async function requireIdleProject(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+) {
+  const active = await tx.job.findFirst({
+    where: { projectId, status: { in: activeStatuses } },
+    select: { id: true },
+  });
+  if (active) throw new PromptError("JOB_ACTIVE");
+}
+
+export function acceptRestore(
+  db: PrismaClient,
+  guestId: string,
+  projectId: string,
+  versionId: string,
+  expectedPublishedVersionId: string,
+) {
+  return db.$transaction(async (tx) => {
+    const source = await tx.version.findUnique({
+      where: {
+        id: versionId,
+        projectId,
+        job: { status: "succeeded" },
+        project: { guestId, guest: { expiresAt: { gt: new Date() } } },
+      },
+      select: {
+        number: true,
+        project: {
+          select: {
+            publishedVersion: {
+              select: { id: true, job: { select: { status: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!source) throw new PromptError("PROJECT_NOT_FOUND");
+    const current = source.project.publishedVersion;
+    if (
+      current?.job.status !== "succeeded" ||
+      current.id !== expectedPublishedVersionId ||
+      current.id === versionId
+    )
+      throw new PromptError(
+        "VERSION_CONFLICT",
+        "当前版本已变化或与恢复来源相同，请重新选择版本。",
+      );
+    await requireIdleProject(tx, projectId);
+    const job = await tx.job.create({
+      data: {
+        projectId,
+        baseVersionId: current.id,
+        restoreFromVersionId: versionId,
+        status: "queued",
+        stage: `等待恢复 V${source.number}`,
+      },
+      select: { id: true },
+    });
+    return { projectId, jobId: job.id };
+  });
+}
+
 export function acceptPrompt(
   db: PrismaClient,
   guestId: string,
@@ -197,16 +274,10 @@ export function acceptPrompt(
             select: { id: true, publishedVersionId: true, framework: true },
           });
     if (!project) throw new PromptError("PROJECT_NOT_FOUND");
-    if (
-      projectId !== undefined &&
-      (await tx.job.findFirst({
-        where: { projectId: project.id, status: { in: activeStatuses } },
-        select: { id: true },
-      }))
-    )
-      throw new PromptError("JOB_ACTIVE");
-
-    if (projectId !== undefined) promptFramework(content, project.framework);
+    if (projectId !== undefined) {
+      await requireIdleProject(tx, projectId);
+      promptFramework(content, project.framework);
+    }
     await checkProjectBudget(tx, project.id, modelLimits().PROJECT_TOKEN_LIMIT);
     await appendMessage(tx, guestId, project.id, "user", content);
     const job = await tx.job.create({

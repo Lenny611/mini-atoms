@@ -15,6 +15,10 @@ export const projectAccepted = z.object({
 
 const versionId = z.string().regex(/^[a-zA-Z0-9_-]+$/);
 
+export const restoreVersionInput = z.strictObject({
+  expectedPublishedVersionId: versionId,
+});
+
 export const projectDetails = projectList.element.extend({
   versions: z.array(
     z.object({
@@ -54,6 +58,7 @@ export const projectDetails = projectList.element.extend({
       id: z.string().min(1),
       progress: z.number().min(0).max(100),
       stage: z.string(),
+      restoreFromNumber: z.number().int().positive().optional(),
     })
     .nullish(),
 });

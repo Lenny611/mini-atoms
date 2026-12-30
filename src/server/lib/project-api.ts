@@ -38,10 +38,12 @@ export async function projectRequest(
       if (error.code === "BUDGET_EXCEEDED")
         return failure(429, "BUDGET_EXCEEDED", "该应用的生成额度已用完。");
       if (error.code === "JOB_ACTIVE")
-        return failure(409, "JOB_ACTIVE", "该应用已有生成任务正在执行。");
+        return failure(409, "JOB_ACTIVE", "该应用已有任务正在执行。");
       if (error instanceof PromptError)
         return failure(
-          error.code === "FRAMEWORK_CHANGE" ? 409 : 400,
+          error.code === "FRAMEWORK_CHANGE" || error.code === "VERSION_CONFLICT"
+            ? 409
+            : 400,
           error.code,
           error.message,
         );

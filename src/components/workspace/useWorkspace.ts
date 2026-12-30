@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   promptMutationOptions,
   ProjectError,
+  restoreVersion,
   submitChange,
   workspaceQuery,
 } from "@/lib/projects";
@@ -47,6 +48,17 @@ export function useWorkspace(projectId: string) {
     },
   });
 
+  const restore = useMutation({
+    mutationKey: ["restoreVersion", projectId],
+    mutationFn: (input: { sourceId: string; publishedId: string }) =>
+      restoreVersion(projectId, input.sourceId, input.publishedId),
+    onMutate: () => change.reset(),
+    ...promptMutationOptions,
+    // Refresh the baseline after conflicts and check for an accepted job
+    // even if the POST response was lost. Never replay a restore request.
+    onSettled: () => client.invalidateQueries({ queryKey: options.queryKey }),
+  });
+
   const revoked =
     project.error instanceof ProjectError && accessLost(project.error.status);
   const app = revoked ? undefined : project.data;
@@ -77,7 +89,10 @@ export function useWorkspace(projectId: string) {
       !app && !project.isFetching && (project.isError || project.isPaused),
     retry,
     refetch,
-    disabled: !app || !!job || change.isPending || interrupted,
+    disabled:
+      !app || !!job || change.isPending || restore.isPending || interrupted,
+    restoring: restore.isPending,
+    restore: restore.mutateAsync,
     submit: async (prompt: string) => {
       await change.mutateAsync(prompt);
     },

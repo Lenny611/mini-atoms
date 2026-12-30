@@ -17,6 +17,7 @@ type ChatPanelProps = {
   disabled: boolean;
   notice?: string;
   progress?: number;
+  progressLabel: string;
   statusText?: string;
 };
 
@@ -30,6 +31,7 @@ export function ChatPanel({
   disabled,
   notice,
   progress,
+  progressLabel,
   statusText,
 }: ChatPanelProps) {
   const history = useRef<HTMLDivElement>(null);
@@ -117,7 +119,7 @@ export function ChatPanel({
               <span>{progress}%</span>
             </div>
             <progress
-              aria-label="生成进度"
+              aria-label={progressLabel}
               value={progress}
               max={100}
               className="h-1.5 w-full accent-primary"

@@ -36,6 +36,10 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F2.3 恢复任务升级
+
+等待正在运行的任务结束，停止 Web 和 Worker，先备份数据库与项目目录。使用相同的数据库地址执行 `npm run db:generate` 和 `npm run db:migrate`，再重新构建并启动两个进程。迁移为已有任务保留空的恢复来源。旧 Worker 无法区分历史恢复和普通修改，不可与新 Web 混用。开发库和线上库需分别安排升级。
+
 ## 双框架部署和工作台验收
 
 发布包需同时包含 `templates/react` 和 `templates/vue` 的源码、配置及锁文件。在目标环境分别安装平台与两套模板的依赖，保留开发依赖（含 tsc、vue-tsc、Vite 和 Vue 插件）。从仅支持 React 的版本升级时，按下文 F1.1 先迁移，再重建 Web 与 Worker。

@@ -158,7 +158,7 @@ env -i PATH=/usr/bin:/bin /usr/bin/bwrap --unshare-user --unshare-pid --unshare-
 
 unshare 仅在新命名空间内映射 UID，结果与 bwrap 可能因策略不同而不同。两条命令退出 0 仅说明最小启动成功。若提示文件缺失，先核对动态加载器路径。
 
-以下仅适用已运行且获委派的用户管理器。若选系统服务模板，需在该模板下复测同一检查，不直接改用管理员身份。
+以下仅适用 cgroup v2 且已运行并获委派的用户管理器，不能用于当前 ECS 的 v1 交换验收。若选系统服务模板，需在该模板下复测同一检查，不直接改用管理员身份。
 
 ```bash
 systemd-run --user --wait --pipe --collect \
@@ -256,7 +256,7 @@ vmstat 1 4
 | --- | --- |
 | 权限和归属 | 预置固定命令与最小挂载集合，核验实际服务进程及 Chromium 子进程的 /proc/PID/cgroup。CPU、memory、pids 在 v1 可分别归组，须逐个确认独立路径及祖先限制。不能从现有 Worker 的路径推断新服务 |
 | CPU | 试用 CPUQuota=100%，读取 cpu.cfs_quota_us 和 cpu.cfs_period_us，比值应为 1，观察 cpu.stat 节流计数。配额限制累计时间，不保证独占一核。见 [CFS 配额](https://docs.kernel.org/scheduler/sched-bwc.html) |
-| 内存与交换 | 试用 MemoryLimit=768M，核对 memory.limit_in_bytes 为 805306368。记录 memory.max_usage_in_bytes、memory.failcnt、memory.oom_control、memory.stat 和 memsw 计数。按 [v1 内存控制器](https://docs.kernel.org/admin-guide/cgroup-v1/memory.html)，memsw 是内存与交换总上限，设为相同值也不能证明零交换。若禁用沙箱交换无法保证，记录阻塞并评审 v2，禁止关闭整机 Swap |
+| 内存与交换 | 试用 MemoryLimit=768M，核对 memory.limit_in_bytes 为 805306368。记录 memory.max_usage_in_bytes、memory.failcnt、memory.oom_control、memory.stat 和 memsw 计数。按 [v1 内存控制器](https://docs.kernel.org/admin-guide/cgroup-v1/memory.html)，memsw 是内存与交换总上限，设为相同值也不能证明零交换。按[决策 027](../decisions/027-build-sandbox.md)允许受限交换，另核对 memory.memsw.limit_in_bytes 为 805306368。无法设置时停止，禁止关闭整机 Swap |
 | 任务数与文件描述符 | 试用 TasksMax=128，核对 [pids.max 与 pids.current](https://docs.kernel.org/admin-guide/cgroup-v1/pids.html)，计入浏览器线程。两常驻服务 LimitNOFILE 为 262144，独立沙箱另核对打开文件峰值和上限 |
 | 超时与退出 | 核验 [systemd 239 控制项](https://github.com/systemd/systemd/blob/v239/man/systemd.resource-control.xml)与发行版实际支持，分别设置阶段与整轮截止时间。试用 KillMode=control-group，模拟超时、Worker 断连、子进程异常退出。核实实例进程清空、暂存回收及下一任务成功，不能依赖发起端断开自动结束服务 |
 

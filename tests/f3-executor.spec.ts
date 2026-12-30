@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withExecutor } from "../src/server/sandbox/connection";
+import { browserResult } from "../src/server/sandbox/verify";
 import { serve } from "../src/server/sandbox/executor";
 import { checkLimits } from "../src/server/sandbox/limits";
 import {
@@ -179,7 +180,7 @@ test("F3.3 客户端断开或发送多余字节时停止探针", async () => {
   }
 });
 
-test("F3.3 未接入浏览器验证时业务连接返回基础设施错误，不执行探针", async () => {
+test("F3.5 验证连接只接收产物，区别应用故障、浏览器异常与超时", async () => {
   const request = createRequest({
     jobId: randomUUID(),
     round: 0,
@@ -190,32 +191,107 @@ test("F3.3 未接入浏览器验证时业务连接返回基础设施错误，不
       { path: "assets/main.js", bytes: 2 },
     ],
   });
-  let probed = false;
+  for (const [code, output, reason] of [
+    [0, "ready", "success"],
+    [20, "application", "application"],
+    [1, "ready", "browser"],
+    [0, "readyextra", "browser"],
+    [20, "", "browser"],
+    [21, "", "timeout"],
+  ] as const) {
+    const stages: string[] = [];
+    let probed = false;
+    await unix(
+      (socket) => {
+        void serve(
+          socket,
+          "serve",
+          async () => instance,
+          async () => {
+            probed = true;
+          },
+          undefined,
+          async (message, contents, signal) => {
+            expect(message).toEqual(request);
+            expect(contents.get("assets/main.js")?.toString()).toBe("bc");
+            expect(signal.aborted).toBe(false);
+            browserResult(code, output);
+          },
+        );
+      },
+      async (path) => {
+        const result = withExecutor(
+          "serve",
+          AbortSignal.timeout(2000),
+          async (socket, read) => {
+            socket.write(encodeControl(request));
+            socket.write("abc");
+            return readSandboxResult(read, request, async (stage) => {
+              stages.push(stage);
+            });
+          },
+          path,
+        );
+        if (reason === "success") expect((await result).size).toBe(0);
+        else if (reason === "application")
+          await expect(result).rejects.toMatchObject({
+            name: "VerificationError",
+            stage: "runtime",
+          });
+        else
+          await expect(result).rejects.toMatchObject({
+            name: "SandboxError",
+            reason,
+          });
+        expect(stages).toEqual(["runtime"]);
+        expect(probed).toBe(false);
+      },
+    );
+  }
+});
+
+test("F3.5 Worker 断开立即中止验证，不回传成功", async () => {
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  const request = createRequest({
+    jobId: randomUUID(),
+    round: 1,
+    framework: "vue3",
+    operation: "verify",
+    files: [
+      { path: "index.html", bytes: 1 },
+      { path: "assets/a.js", bytes: 1 },
+    ],
+  });
   await unix(
     (socket) => {
       void serve(
         socket,
         "serve",
         async () => instance,
-        async () => {
-          probed = true;
+        undefined,
+        undefined,
+        async (_, __, signal) => {
+          started.resolve();
+          await once(signal, "abort");
         },
+      ).then(
+        () => stopped.reject(new Error("unexpected success")),
+        () => stopped.resolve(),
       );
     },
     async (path) => {
-      await expect(
-        withExecutor(
-          "serve",
-          AbortSignal.timeout(2000),
-          async (socket, read) => {
-            socket.write(encodeControl(request));
-            socket.write("abc");
-            return readSandboxResult(read, request);
-          },
-          path,
-        ),
-      ).rejects.toMatchObject({ name: "SandboxError", reason: "unavailable" });
-      expect(probed).toBe(false);
+      await withExecutor(
+        "serve",
+        AbortSignal.timeout(2000),
+        async (socket) => {
+          socket.write(encodeControl(request));
+          socket.write("ab");
+          await started.promise;
+        },
+        path,
+      );
+      await stopped.promise;
     },
   );
 });

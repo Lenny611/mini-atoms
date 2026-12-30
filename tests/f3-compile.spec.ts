@@ -13,10 +13,8 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { FRAMEWORKS } from "../src/server/lib/framework";
 import { readDist } from "../src/server/sandbox/artifacts";
-import {
-  ApplicationFailure,
-  compilerProgress,
-} from "../src/server/sandbox/compile";
+import { ApplicationFailure } from "../src/server/sandbox/protocol";
+import { compilerProgress } from "../src/server/sandbox/compile";
 import { driverFiles, templateRuntime } from "../src/server/sandbox/runtime";
 
 const run = promisify(execFile);

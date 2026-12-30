@@ -97,6 +97,15 @@ export function createRequest(input: Omit<SandboxRequest, "executionId">) {
 const stage = z.enum(["typecheck", "build", "runtime"]);
 export type SandboxStage = z.infer<typeof stage>;
 
+export class ApplicationFailure extends Error {
+  constructor(
+    readonly stage: SandboxStage,
+    diagnostic: string,
+  ) {
+    super(diagnostic);
+  }
+}
+
 const event = z.discriminatedUnion("type", [
   z.strictObject({ ...identity, type: z.literal("progress"), stage }),
   z

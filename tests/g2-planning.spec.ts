@@ -1,3 +1,4 @@
+import { assertBuiltScenario } from "./helpers/browser";
 import { expect, test } from "@playwright/test";
 import { NextRequest, NextResponse } from "next/server";
 import { buildAndVerify } from "../src/server/agent/build";
@@ -135,14 +136,8 @@ test("G2 独立读取任务、前序文件和私有说明，未交付不能发�
         ],
       },
     );
-    await buildAndVerify(candidate, {
-      verifyInteraction: async (frame) => {
-        const button = frame.getByRole("button");
-        await expect(button).toHaveText("地球");
-        await button.click();
-        await expect(button).toHaveText("火星");
-      },
-    });
+    await buildAndVerify(candidate);
+    await assertBuiltScenario(candidate, "planet");
     await expect(publishVersion(db, job.jobId, dataRoot)).rejects.toThrow();
     expect(await db.version.count()).toBe(0);
     await finishTask(db, job, "T2", "completed");

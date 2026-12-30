@@ -36,6 +36,12 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F3.5 浏览器启动验证
+
+本机已安装 Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- f3-browser f3-executor f3-protocol b6-build f1-build g2-planning --workers=1`。使用临时 Unix 套接字及离线样本。固定交互场景由测试入口另开一次浏览器，读取同一份已构建产物。工具调用的计数和页面文案场景在 f3-browser 离线复验，无需运行收费脚本。
+
+Linux 测试发布包需保留 `out/worker/` 下的 `server/sandbox/browser-entry.js`、`server/sandbox/browser.js` 和 `shared/preview.js`。验证沙箱只读加载这三个文件、Playwright、playwright-core、配套 Headless Shell、字体、必要运行库和本轮 dist。字体配置应指向沙箱内的 `/fonts`，浏览器使用独立临时目录。编译和验证分两次连接，验证阶段限时 30 秒。生产 Worker 的统一切换留到 F3.6。
+
 ## F3.4 编译与产物检查
 
 运行 `npm run test:backend -- f3-compile f3-artifacts f3-executor --workers=1`。本地使用可信样本和临时目录，需允许监听临时 Unix 套接字。测试不依赖 Linux 单元。发布目录需保留 `npm run build:worker` 生成的 `out/worker/server/` 下的 `sandbox/compile-entry.js`、`agent/source-policy.js` 和 `lib/framework.js`。Vite 生成的 `.vite/manifest.json` 仅供清点，不进入预览。

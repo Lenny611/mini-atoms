@@ -4,19 +4,14 @@ import { z } from "zod";
 import { readDist } from "./artifacts";
 import { isolation, supervise } from "./bubblewrap";
 import { checkLimits } from "./limits";
-import { SandboxError, type SandboxRequest } from "./protocol";
+import {
+  ApplicationFailure,
+  SandboxError,
+  type SandboxRequest,
+} from "./protocol";
 import { checkRuntime, driverFiles } from "./runtime";
 
 type Stage = "typecheck" | "build";
-
-export class ApplicationFailure extends Error {
-  constructor(
-    readonly stage: Stage,
-    diagnostic: string,
-  ) {
-    super(diagnostic);
-  }
-}
 
 const failure = z.strictObject({
   stage: z.enum(["typecheck", "build"]),

@@ -1,3 +1,4 @@
+import { assertBuiltScenario } from "./helpers/browser";
 import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -106,12 +107,7 @@ test("F1.5 Vue 类型与挂载异常可区分，修正后重新构建并操作�
     onStage: async (stage) => {
       stages.push(stage);
     },
-    verifyInteraction: async (frame) => {
-      await expect(frame.locator("output")).toHaveText("0");
-      await frame.getByRole("spinbutton").fill("12");
-      await frame.getByRole("button").click();
-      await expect(frame.locator("output")).toHaveText("12");
-    },
   });
+  await assertBuiltScenario(root, "vue-form");
   expect(stages).toEqual(["typecheck", "build", "runtime"]);
 });

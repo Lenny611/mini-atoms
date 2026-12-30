@@ -1,3 +1,4 @@
+import { assertBuiltScenario } from "./helpers/browser";
 import { NextResponse } from "next/server";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
@@ -53,13 +54,8 @@ test("B6.1–2 类型、构建与启动失败可区分，修正后重新验证�
       onStage: async (stage) => {
         stages.push(stage);
       },
-      verifyInteraction: async (frame) => {
-        await expect(frame.locator("output")).toHaveText("0");
-        await frame.locator("input").fill("12");
-        await frame.getByRole("button").click();
-        await expect(frame.locator("output")).toHaveText("12");
-      },
     });
+    await assertBuiltScenario(dir, "react-form");
     expect(stages).toEqual(["typecheck", "build", "runtime"]);
   } finally {
     await rm(dir, { recursive: true, force: true });

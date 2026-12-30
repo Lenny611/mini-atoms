@@ -1,6 +1,6 @@
 import { withExecutor } from "./connection";
 import { type SealedDist, withSealedDist } from "./artifacts";
-import { VerificationError } from "../agent/build";
+import { VerificationError } from "../agent/source-policy";
 import {
   createRequest,
   encodeControl,
@@ -109,5 +109,20 @@ export async function withSandboxBuild<T>(
       bytes: data.length,
     })),
   });
-  return withSealedDist(await runSandbox(request, sources, options), consume);
+  const files = await runSandbox(request, sources, options);
+  return withSealedDist(files, async (dist) => {
+    const contents = await dist.read();
+    const verify = createRequest({
+      ...task,
+      operation: "verify",
+      files: Array.from(contents, ([path, data]) => ({
+        path,
+        bytes: data.length,
+      })),
+    });
+    await runSandbox(verify, contents, options);
+    await dist.read();
+    if (options.signal?.aborted) throw new SandboxError("stopped");
+    return consume(dist);
+  });
 }

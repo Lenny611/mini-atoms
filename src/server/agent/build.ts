@@ -1,21 +1,13 @@
+import { previewFiles } from "../sandbox/browser-entry";
 import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
-import { previewPolicy, PREVIEW_SANDBOX } from "../../shared/preview";
+import { BrowserFailure, verifyBrowser } from "../sandbox/browser";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { chromium, type Frame } from "playwright";
+import { chromium } from "playwright";
 import * as vueCompiler from "@vue/compiler-sfc";
 import { compilerArgs, checkSource, VerificationError } from "./source-policy";
 import { prepareCandidate, readSources } from "./files";
@@ -24,7 +16,6 @@ type Stage = "typecheck" | "build" | "runtime";
 type Options = {
   framework?: FrameworkConfig;
   onStage?: (stage: Stage) => Promise<void>;
-  verifyInteraction?: (frame: Frame) => Promise<void>;
 };
 export { VerificationError };
 
@@ -75,89 +66,12 @@ async function compile(
   }
 }
 
-const origin = "https://candidate.invalid";
-async function verify(dist: string, options: Options) {
-  const assets = new Map<string, Buffer>();
-  for (const path of await readdir(dist, { recursive: true })) {
-    if (path === "index.html" || /^assets\/[\w.-]+\.(js|css)$/.test(path))
-      assets.set("/preview/" + path, await readFile(join(dist, path)));
-  }
-  const browser = await chromium.launch({
-    chromiumSandbox: true,
+export function localBrowserOptions() {
+  return {
     channel:
       process.env.PLAYWRIGHT_CHANNEL ||
       (existsSync(chromium.executablePath()) ? undefined : "chrome"),
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
-  });
-  try {
-    const page = await browser.newPage({ serviceWorkers: "block" });
-    page.setDefaultTimeout(5000);
-    let failed = false;
-    page.on("pageerror", () => {
-      failed = true;
-    });
-    await page.route("**/*", async (route) => {
-      const url = new URL(route.request().url());
-      const body = url.origin === origin && assets.get(url.pathname);
-      if (!body) {
-        failed = true;
-        await route.abort();
-        return;
-      }
-      await route.fulfill({
-        body,
-        contentType: url.pathname.endsWith(".js")
-          ? "text/javascript"
-          : url.pathname.endsWith(".css")
-            ? "text/css"
-            : "text/html; charset=utf-8",
-        headers: {
-          "Access-Control-Allow-Origin": "null",
-          "Content-Security-Policy": previewPolicy(origin + "/preview/assets/"),
-        },
-      });
-    });
-    await page.setContent(
-      `<iframe sandbox="${PREVIEW_SANDBOX}" width="1024" height="768"></iframe>`,
-    );
-    await page.evaluate((src) => {
-      const frame = document.querySelector("iframe")!;
-      window.addEventListener("message", (e) => {
-        if (e.source !== frame.contentWindow) return;
-        if (e.data?.type === "mini-atoms:storage:init")
-          frame.contentWindow?.postMessage(
-            { type: "mini-atoms:storage:snapshot", items: {} },
-            "*",
-          );
-        if (e.data?.type === "mini-atoms:error") frame.dataset.state = "error";
-        if (e.data?.type === "mini-atoms:ready" && !frame.dataset.state)
-          frame.dataset.state = "ready";
-      });
-      frame.src = src;
-    }, origin + "/preview/index.html");
-    await page.locator("iframe[data-state]").waitFor({ timeout: 10000 });
-    const frame = page.frame({ url: origin + "/preview/index.html" });
-    if (
-      frame &&
-      (await page.locator("iframe").getAttribute("data-state")) === "ready"
-    ) {
-      await frame.locator("#root :visible").first().waitFor({ timeout: 3000 });
-      await options.verifyInteraction?.(frame);
-    }
-    if (
-      !frame ||
-      failed ||
-      (await page.locator("iframe").getAttribute("data-state")) !== "ready"
-    )
-      throw new Error();
-  } catch {
-    throw new VerificationError(
-      "runtime",
-      "应用资源加载、组件挂载或交互检查失败，请检查启动异常和事件处理。",
-    );
-  } finally {
-    await browser.close();
-  }
+  };
 }
 
 export async function buildAndVerify(
@@ -188,7 +102,13 @@ export async function buildAndVerify(
     }
     await options.onStage?.("runtime");
     const dist = join(cwd, "dist");
-    await verify(dist, options);
+    try {
+      await verifyBrowser(await previewFiles(dist), localBrowserOptions());
+    } catch (error) {
+      if (error instanceof BrowserFailure && error.reason === "application")
+        throw new VerificationError("runtime", error.message);
+      throw error;
+    }
     await cp(dist, join(candidate, "dist"), {
       recursive: true,
       force: false,

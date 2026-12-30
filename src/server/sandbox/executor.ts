@@ -1,9 +1,15 @@
 import { Socket } from "node:net";
 import { finish, GREETING, probeClient, socketReader } from "./connection";
-import { ApplicationFailure, compileSandbox } from "./compile";
+import { verifySandbox } from "./verify";
+import { compileSandbox } from "./compile";
 import { checkService } from "./limits";
 import { runProbe, type Probe } from "./probe";
-import { encodeControl, readRequest, SandboxError } from "./protocol";
+import {
+  ApplicationFailure,
+  encodeControl,
+  readRequest,
+  SandboxError,
+} from "./protocol";
 import { checkRuntime } from "./runtime";
 
 type Mode = "serve" | Probe;
@@ -14,6 +20,7 @@ export async function serve(
   check = checkService,
   probe = runProbe,
   compile = compileSandbox,
+  verify = verifySandbox,
 ) {
   const stop = new AbortController();
   const abort = () => {
@@ -34,10 +41,25 @@ export async function serve(
       void read(1).then(abort, abort);
       let files: Map<string, Buffer>;
       try {
-        if (operation !== "compile") throw new SandboxError("unavailable");
-        files = await compile(message, contents, stop.signal, (stage) => {
-          socket.write(encodeControl({ ...id, type: "progress", stage }));
-        });
+        if (operation === "compile") {
+          files = await compile(message, contents, stop.signal, (stage) => {
+            socket.write(encodeControl({ ...id, type: "progress", stage }));
+          });
+        } else {
+          const deadline = AbortSignal.timeout(30_000);
+          const signal = AbortSignal.any([stop.signal, deadline]);
+          socket.write(
+            encodeControl({ ...id, type: "progress", stage: "runtime" }),
+          );
+          try {
+            await verify(message, contents, signal);
+            signal.throwIfAborted();
+          } catch (error) {
+            if (deadline.aborted) throw new SandboxError("timeout");
+            throw error;
+          }
+          files = new Map();
+        }
       } catch (error) {
         stop.signal.throwIfAborted();
         const reason = error instanceof SandboxError ? error.reason : "unknown";

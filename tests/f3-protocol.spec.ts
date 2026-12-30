@@ -166,6 +166,22 @@ test("F3.1 拒绝越权控制字段、模板文件、跨框架路径与重复文
   }
 });
 
+test("F3.5 验证请求不能指定测试场景、脚本或浏览器启动参数", async () => {
+  const { verify } = round();
+  for (const extra of [
+    { scenario: "counter" },
+    { verifyInteraction: "submit" },
+    { script: "test" },
+    { executablePath: "/tmp/browser" },
+    { args: ["--remote-debugging-port=9222"] },
+    { chromiumSandbox: false },
+  ]) {
+    const read = reader(frame({ ...verify, ...extra }), Buffer.from("ab"));
+    await expect(readRequest(read)).rejects.toThrow(SandboxError);
+    expect((await read(2)).toString()).toBe("ab");
+  }
+});
+
 test("F3.1 清单超限时禁止读取正文，拒绝短帧与截断文件", async () => {
   const { compile } = round();
   const header = Buffer.alloc(4);

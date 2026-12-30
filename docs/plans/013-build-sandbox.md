@@ -1,6 +1,6 @@
 # 013 · F3 构建沙箱隔离
 
-**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.4 离线通过，F3.3、F3.4 待 Linux 实测。
+**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.5 离线通过，F3.3–F3.5 待 Linux 实测。
 
 ## 交付目标
 
@@ -141,13 +141,22 @@
 
 ### F3.4 · 编译与产物校验离线通过，Linux 待验
 
-[执行器](../../src/server/sandbox/executor.ts)已处理 compile 请求，verify 留到 F3.5。[编译沙箱](../../src/server/sandbox/compile.ts)只读提供本轮源码、对应模板的依赖及三个固定入口文件。[编译入口](../../src/server/sandbox/compile-entry.ts)复用[源码策略](../../src/server/agent/source-policy.ts)，再依次运行 tsc 或 vue-tsc 和 Vite。编译器标准输出与控制消息分开，阶段超时及未知故障不触发修复。
+[执行器](../../src/server/sandbox/executor.ts)在 F3.4 处理 compile 请求，F3.5 增加 verify。[编译沙箱](../../src/server/sandbox/compile.ts)只读提供本轮源码、对应模板的依赖及三个固定入口文件。[编译入口](../../src/server/sandbox/compile-entry.ts)复用[源码策略](../../src/server/agent/source-policy.ts)，再依次运行 tsc 或 vue-tsc 和 Vite。编译器标准输出与控制消息分开，阶段超时及未知故障不触发修复。
 
 [产物检查](../../src/server/sandbox/artifacts.ts)核对 HTML、Vite 清单中静态及动态依赖和实际文件，剔除清单，仅回传允许的预览文件。Worker 私有暂存记录各文件的 SHA-256 摘要，读取暂存或复查未发布副本时核对文件集合与内容。清单检查无法证明应用行为，后续仍需浏览器验证。生产构建与发布入口在 F3.6 切换。
 
 - macOS arm64，Node.js 22.23.2，npm 10.9.8，Chrome。临时副本运行 `npm run test:backend -- --workers=3`，173/173 通过，含 F3 的 26 项。新增 [双框架编译](../../tests/f3-compile.spec.ts)、[产物封存](../../tests/f3-artifacts.spec.ts)和[套接字编译消息](../../tests/f3-executor.spec.ts)共 8 项。原 React、Vue 表单在原有构建路径均通过交互回归。
 - 新驱动使用可信样本在本机实际执行类型检查和 Vite。Vue 初始占位模板缺少生成规范要求的 script setup，按既有策略在类型检查前拒绝，使用合规组件通过。两框架真实产物均含 HTML、入口脚本、动态 App 脚本和 CSS，复查通过。套接字测试模拟编译返回，验证成功和超时分类。
 - 首次工程检查发现回调名 use 触发 React Hook 规则，改名后 `npm run check`、`npm run build:worker`、`npm run build` 通过。未访问服务器或调用真实模型。Linux 只读挂载、实际编译与超限回收未验。
+
+### F3.5 · 浏览器验证离线通过，Linux 待验
+
+[Worker](../../src/server/sandbox/worker.ts)在独立的 verify 连接中只发送封存产物，成功后再次核对摘要。[执行器](../../src/server/sandbox/executor.ts)为验证设置 30 秒期限，[浏览器沙箱](../../src/server/sandbox/verify.ts)只读挂载 dist 并在退出后复查。应用错误可进入原修复流程，浏览器异常和超时按基础设施故障处理。生产 Worker 的统一切换仍在 F3.6。
+
+- [验证核心](../../src/server/sandbox/browser.ts)保留 Chromium 沙箱、受限 iframe、CSP、空存储握手、页面异常和可见内容检查。四处交互回调迁至[固定测试场景](../../tests/helpers/browser.ts)，交互测试额外打开一次浏览器读取同一份产物。生产协议拒绝测试场景、脚本与启动参数。收费脚本只静态核对，工具交互样例在[离线测试](../../tests/f3-browser.spec.ts)中复验。
+- macOS arm64，Node.js 22.23.2，npm 10.9.8，Chrome。React、Vue 3 表单均从 0 输入并提交 12，结果为 12。另在独立临时目录只放三个运行文件、playwright 和 playwright-core，使用[独立入口](../../src/server/sandbox/browser-entry.ts)验证两套只读构建样本。每套四个文件验证前后的 SHA-256 摘要一致。
+- `npm run check`、`npm run build:worker`、`npm run build` 和 `git diff --check` 通过。`npm run test:backend -- --workers=3` 首轮 174/177 通过，含 F3 全部 30 项。Vue 修复、恢复失败处理、版本列表三项超时。保持代码及超时限制不变，以 `npm run test:backend -- --last-failed --workers=1` 复测 3/3 通过，首次超时原因未确认。
+- 未访问服务器或调用真实模型。Linux 实际挂载、Chromium 嵌套沙箱、资源限额及整组回收待隔离机验收。
 
 ### 后续验收
 

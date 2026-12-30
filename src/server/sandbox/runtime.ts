@@ -13,6 +13,12 @@ export const driverFiles = [
   "lib/framework.js",
 ];
 
+export const browserFiles = [
+  "server/sandbox/browser-entry.js",
+  "server/sandbox/browser.js",
+  "shared/preview.js",
+];
+
 const lockSchema = z.object({
   packages: z.record(
     z.string(),
@@ -248,6 +254,8 @@ export async function checkRuntime(
       );
       for (const entry of driverFiles)
         await file(join(root, "out/worker/server", entry));
+      for (const entry of browserFiles)
+        await file(join(root, "out/worker", entry));
       await file("/usr/bin/bwrap", true);
     } catch {
       throw new SandboxError("dependency");

@@ -1,3 +1,4 @@
+import { assertBuiltScenario } from "./helpers/browser";
 import { randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,18 +126,8 @@ for (const discover of [true, false]) {
           },
           code,
         );
-        await buildAndVerify(candidate, {
-          verifyInteraction: async (frame) => {
-            if (!discover) {
-              await expect(frame.locator("main")).toHaveText("准备就绪");
-              return;
-            }
-            const count = frame.locator("output");
-            await expect(count).toHaveText("0");
-            await frame.getByRole("button", { name: "增加" }).click();
-            await expect(count).toHaveText("3");
-          },
-        });
+        await buildAndVerify(candidate);
+        await assertBuiltScenario(candidate, discover ? "counter" : "ready");
       } finally {
         await dispose();
       }

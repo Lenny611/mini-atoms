@@ -15,10 +15,12 @@ import {
 type PreviewProps = {
   projectId: string;
   versionId?: string | null;
+  historical?: boolean;
   loading: boolean;
   failed: boolean;
-  onReady: (versionId: string) => void;
+  onReady: (versionId: string, historical: boolean) => void;
   active?: string;
+  activeHistorical?: boolean;
   unavailable?: string;
   onFailure: (versionId?: string, reason?: "error" | "timeout") => void;
 };
@@ -28,10 +30,12 @@ const READY_TIMEOUT_MS = 15000;
 export function PreviewPanel({
   projectId,
   versionId,
+  historical = false,
   loading,
   failed,
   onReady,
   active,
+  activeHistorical = false,
   unavailable,
   onFailure,
 }: PreviewProps) {
@@ -42,24 +46,22 @@ export function PreviewPanel({
   const [refresh, setRefresh] = useState<"idle" | "loading" | "failed">("idle");
   const [revision, setRevision] = useState(0);
   // A new publication supersedes an in-flight reload of the old version.
-  const canRefresh =
-    !!active && active === versionId && versionId !== unavailable;
+  const mounted = active === versionId && activeHistorical === historical;
+  const canRefresh = !!active && mounted && versionId !== unavailable;
   if (!canRefresh && refresh !== "idle") setRefresh("idle");
   const refreshing = canRefresh && refresh === "loading";
   const pending =
-    versionId &&
-    (versionId !== active || refreshing) &&
-    versionId !== unavailable
+    versionId && (!mounted || refreshing) && versionId !== unavailable
       ? versionId
       : undefined;
 
   useLayoutEffect(() => {
     const target = frame.current?.contentWindow;
     const visible = current.current?.contentWindow;
-    const storage = () =>
-      previewStorage(projectId, () => setStorageError(true));
-    const live = storage();
-    const next = storage();
+    // The mounted frame retains its own policy while the target is loading.
+    const onStorageError = () => setStorageError(true);
+    const live = previewStorage(projectId, onStorageError, activeHistorical);
+    const next = previewStorage(projectId, onStorageError, historical);
     let finished = false;
     let timeout: number;
     let retried = false;
@@ -75,6 +77,7 @@ export function PreviewPanel({
       finished = true;
       // The current frame proves this version still works. Don't roll it back.
       if (refreshing) setRefresh("failed");
+      else if (historical) onFailure(pending);
       else onFailure(pending, reason);
     }
     function receive(event: MessageEvent) {
@@ -93,7 +96,7 @@ export function PreviewPanel({
         if (refreshing) {
           setRevision((value) => value + 1);
           setRefresh("idle");
-        } else onReady(pending);
+        } else onReady(pending, historical);
       } else if (event.data?.type === "mini-atoms:error") fail("error");
       else next.receive(target, event.data, true);
     }
@@ -104,13 +107,23 @@ export function PreviewPanel({
       window.clearTimeout(timeout);
       window.removeEventListener("message", receive);
     };
-  }, [projectId, active, pending, refreshing, onReady, onFailure]);
-  const showRetry = !!versionId && versionId === unavailable;
+  }, [
+    projectId,
+    active,
+    activeHistorical,
+    pending,
+    historical,
+    refreshing,
+    onReady,
+    onFailure,
+  ]);
+  const showRetry = !historical && !!versionId && versionId === unavailable;
   const frames = [
-    { id: active, visible: true, revision },
+    { id: active, visible: true, revision, trial: activeHistorical },
     {
       id: pending,
       visible: false,
+      trial: historical,
       revision: refreshing ? revision + 1 : revision,
     },
   ];
@@ -192,10 +205,10 @@ export function PreviewPanel({
         >
           {/* A reload needs two frames of the same version until the new one is ready. */}
           {frames.map(
-            ({ id, visible, revision }) =>
+            ({ id, visible, revision, trial }) =>
               id && (
                 <iframe
-                  key={`${id}:${revision}`}
+                  key={`${id}:${trial}:${revision}`}
                   ref={visible ? current : frame}
                   title={visible ? "应用预览" : "正在准备应用预览"}
                   sandbox={PREVIEW_SANDBOX}

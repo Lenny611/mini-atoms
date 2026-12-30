@@ -76,6 +76,7 @@ export function useWorkspace(projectId: string) {
     failed:
       !app && !project.isFetching && (project.isError || project.isPaused),
     retry,
+    refetch,
     disabled: !app || !!job || change.isPending || interrupted,
     submit: async (prompt: string) => {
       await change.mutateAsync(prompt);

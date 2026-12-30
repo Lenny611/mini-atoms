@@ -32,13 +32,13 @@
 [工作台](../../src/components/workspace/Workspace.tsx)按项目加载对话、任务和已发布版本。首次生成时预览区显示等待状态。修改期间旧版可操作，新版就绪后才切换预览、显示交付说明和 100%。
 
 - **任务进度**　[工作台查询](../../src/components/workspace/useWorkspace.ts)在任务活跃时轮询服务端。关页不取消任务，刷新或重开只恢复查询。自动修复期间只显示进度，无法继续时才说明原因。
-- **版本记录**　[只读列表](../../src/components/workspace/VersionHistory.tsx)在右上角打开，按版本号倒序展示服务端返回的可用版本、创建时间和交付说明。「已发布」跟随项目发布指针，「正在查看」跟随已挂载的预览窗口。没有记录时显示「暂无版本」。
-- **交互预览**　[预览面板](../../src/components/workspace/PreviewPanel.tsx)通过[同端口受限 iframe](../decisions/009-single-port-preview.md)运行应用。[存储代理](../../src/components/workspace/previewStorage.ts)按项目隔离当前浏览器中的业务数据，同一应用的不同版本可读取已保存的记录。
+- **版本记录**　[版本列表](../../src/components/workspace/VersionHistory.tsx)在右上角打开，按版本号倒序展示服务端返回的可用版本、创建时间和交付说明。「已发布」跟随项目发布指针，「正在查看」跟随已挂载的预览窗口。没有记录时显示「暂无版本」。点击历史版本旁的「试用」后，工作台提示更改不会保存。试用期间保留对话草稿，点击「返回当前版」后才能提交。
+- **交互预览**　[预览面板](../../src/components/workspace/PreviewPanel.tsx)通过[同端口受限 iframe](../decisions/009-single-port-preview.md)运行应用。[存储代理](../../src/components/workspace/previewStorage.ts)按项目隔离当前浏览器中的业务数据，历史试用读取当前项目数据副本，修改只在试用窗口中生效。
 
 | 操作 | 对当前应用的影响 |
 | --- | --- |
 | 切换桌面或手机预览 | 只调整宽度，桌面填满可用空间，手机最多 390px。保留原 iframe 和未提交的表单内容。 |
-| 刷新预览 | 在后台重新加载同一版本，就绪后替换原预览。未保存的输入可能丢失。刷新失败保留原预览，不触发版本回退。无可用预览、刷新中或版本切换中禁用刷新。 |
+| 刷新预览 | 在后台重新加载同一版本，历史试用会重置临时数据。就绪后替换原预览。未保存的输入可能丢失。刷新失败保留原预览，不触发版本回退。无可用预览、刷新中或版本切换中禁用刷新。 |
 | 提交修改 | 创建生成任务。新版启动失败时保留可用的旧版，沿用[生成与恢复原则](../decisions/004-generation-isolation.md)。 |
 
 测试命令见[环境说明](../environment.md)，各阶段验收结果见[首页与工作台改版计划](../plans/009-frontend-refresh.md)。

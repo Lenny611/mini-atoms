@@ -43,10 +43,10 @@ export default function App(){
 for (const key of ["vue3", "react"] as const) {
   const framework = FRAMEWORKS[key],
     vue = key === "vue3";
-  test(`F1.6 ${key} 首页创建、按需提示、保留数据并发布筛选功能`, async ({
+  test(`F1.6/F2.2 ${key} 首页创建、按需提示、保留数据并发布筛选功能`, async ({
     page,
   }) => {
-    test.setTimeout(90000);
+    test.setTimeout(120000);
     const db = createDatabase(),
       root = dirname(fileURLToPath(process.env.DATABASE_URL!));
     const env = process.env,
@@ -79,10 +79,14 @@ for (const key of ["vue3", "react"] as const) {
       await expect(bar).toHaveAttribute("value", "0");
       const projectId = new URL(page.url()).pathname.split("/").at(-1)!;
       const where = { projectId };
-      const publish = async (number: number) => {
-        const goal = number === 1 ? "待办清单" : "增加未完成筛选";
+      const publish = async (number: number, workspace = page) => {
+        const goal = ["待办清单", "增加未完成筛选", "移除筛选"][number - 1];
         const path = framework.app,
-          content = todo(vue, number === 2);
+          content =
+            todo(vue, number === 2) +
+            (number === 1 && !vue
+              ? '\nif (initial.length === 2) storage.setItem("trial-init", "temporary");'
+              : "");
         const replies = [
           {
             delivery: {
@@ -135,10 +139,15 @@ for (const key of ["vue3", "react"] as const) {
           JSON.parse(await readFile(join(source, "package.json"), "utf8"))
             .dependencies,
         ).toHaveProperty(vue ? "vue" : "react");
-        await expect(bar).toHaveAttribute("value", "100", { timeout: 12000 });
+        await expect(workspace.getByRole("progressbar")).toHaveAttribute(
+          "value",
+          "100",
+          { timeout: 12000 },
+        );
         await expect(notice).toHaveCount(0);
+        return project.publishedVersion!.id;
       };
-      await publish(1);
+      const first = await publish(1);
       await add("读书");
       await add("散步");
       const done = frame.getByRole("checkbox", { name: "读书" });
@@ -161,7 +170,7 @@ for (const key of ["vue3", "react"] as const) {
       await expect(notice).toHaveCount(0);
       await add("跑步");
       await expect(frame.getByText("跑步")).toBeVisible();
-      await publish(2);
+      const second = await publish(2);
       await expect(done).toBeChecked();
       await frame.getByText("未完成").click();
       await expect(done).toBeHidden();
@@ -177,8 +186,160 @@ for (const key of ["vue3", "react"] as const) {
         await history.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
       await page.keyboard.press("Escape");
+
+      const storage = () =>
+        page.evaluate(() => JSON.stringify({ ...localStorage }));
+      await page.evaluate(() =>
+        localStorage.setItem(
+          "mini-atoms:storage:unrelated",
+          '[["items","[]"]]',
+        ),
+      );
+      const before = await storage();
+      const open = page.getByRole("button", { name: "版本记录" });
+      const trial = async () => {
+        await open.click();
+        await rows.last().getByRole("button", { name: /试用/ }).click();
+      };
+      const current = page.locator('iframe[title="应用预览"]');
+      const back = page.getByRole("button", { name: "返回当前版" });
+      const posts: string[] = [];
+      page.on("request", (req) => {
+        if (req.method() === "POST") posts.push(req.url());
+      });
+      await input.fill("保留草稿");
+      await trial();
+      await expect(current).toHaveAttribute(
+        "src",
+        new RegExp(first + "/index.html$"),
+      );
+      await expect(page.getByText(/试用更改不会保存/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "发送" })).toBeDisabled();
+      await expect(done).toBeChecked();
+      await expect(frame.getByText("未完成")).toHaveCount(0);
+      await frame.getByText("删除").last().click();
+      await add("试用条目");
+      await expect(frame.getByText("试用条目")).toBeVisible();
+      await open.click();
+      await expect(rows.first()).toContainText("已发布");
+      await expect(rows.last()).toContainText("正在查看");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "刷新预览" }).click();
+      await expect(frame.getByText("跑步")).toBeVisible();
+      await expect(frame.getByText("试用条目")).toHaveCount(0);
+      await add("不带回当前版");
+      const livePattern =
+        "**/preview/" + projectId + "/" + second + "/index.html";
+      await page.route(livePattern, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<script>parent.postMessage({type:"mini-atoms:error"},"*")</script>',
+        }),
+      );
+      await back.click();
+      await expect(page.getByText(/返回当前版失败/)).toBeVisible();
+      await expect(frame.getByText("不带回当前版")).toBeVisible();
+      await page.unroute(livePattern);
+      await back.click();
+      await expect(frame.getByText("未完成")).toBeVisible();
+      await expect(frame.getByText("不带回当前版")).toHaveCount(0);
+      await expect(input).toHaveValue("保留草稿");
+      await expect(page.getByRole("button", { name: "发送" })).toBeEnabled();
+      expect(await storage()).toBe(before);
+      await trial();
+      await expect(current).toHaveAttribute(
+        "src",
+        new RegExp(first + "/index.html$"),
+      );
+      await page.reload();
+      await expect(frame.getByText("未完成")).toBeVisible();
+      await expect(back).toHaveCount(0);
+      // Failed historical navigation must leave the live iframe untouched.
+      const pattern = "**/preview/" + projectId + "/" + first + "/index.html";
+      await page.route(pattern, (route) =>
+        route.fulfill(
+          vue
+            ? { status: 404, body: "" }
+            : {
+                contentType: "text/html",
+                body: '<script>parent.postMessage({type:"mini-atoms:error"},"*")</script>',
+              },
+        ),
+      );
+      await frame.getByRole("textbox").fill("尚未提交");
+      await trial();
+      await expect(page.getByText(/历史版本加载失败/)).toBeVisible({
+        timeout: 40000,
+      });
+      await expect(frame.getByRole("textbox")).toHaveValue("尚未提交");
+      await expect(input).toBeEnabled();
+      await page.unroute(pattern);
+      expect(posts).toEqual([]);
+      expect(
+        (await db.project.findUniqueOrThrow({ where: { id: projectId } }))
+          .publishedVersionId,
+      ).toBe(second);
       expect(await db.job.count({ where })).toBe(2);
       expect(await db.usageLog.count({ where })).toBe(4);
+      if (!vue) {
+        await trial();
+        await expect(current).toHaveAttribute(
+          "src",
+          new RegExp(first + "/index.html$"),
+        );
+        await expect(done).toBeChecked();
+        const other = await page.context().newPage();
+        await other.goto(page.url());
+        await other.getByRole("textbox").fill("移除筛选");
+        await other.getByRole("textbox").press("Enter");
+        await expect(other.getByRole("progressbar")).toHaveAttribute(
+          "value",
+          "0",
+        );
+        const third = await publish(3, other);
+        await other.close();
+        await page.bringToFront();
+        await open.click();
+        await expect(rows.first()).toContainText("V3");
+        await expect(rows.first()).toContainText("已发布");
+        await expect(rows.last()).toContainText("正在查看");
+        await page.keyboard.press("Escape");
+        await back.click();
+        await expect(current).toHaveAttribute(
+          "src",
+          new RegExp(third + "/index.html$"),
+        );
+        await expect(done).toBeChecked();
+        // While V1 is still pending, switch directly to V2.
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(
+          pattern,
+          async (route) => {
+            await gate;
+            await route.continue();
+          },
+          { times: 1 },
+        );
+        try {
+          await trial();
+          await expect(page.locator("iframe")).toHaveCount(2);
+          await open.click();
+          await rows.nth(1).getByRole("button", { name: /试用/ }).click();
+          await expect(frame.getByText("未完成")).toBeVisible();
+        } finally {
+          release();
+        }
+        await expect(current).toHaveAttribute(
+          "src",
+          new RegExp(second + "/index.html$"),
+        );
+        await expect(page.locator("iframe")).toHaveCount(1);
+        expect(await storage()).toBe(before);
+        expect(posts).toEqual([]);
+      }
     } finally {
       globalThis.fetch = fetch;
       process.env = env;

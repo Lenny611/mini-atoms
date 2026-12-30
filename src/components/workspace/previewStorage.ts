@@ -8,7 +8,11 @@ const write = z.strictObject({
 const init = z.strictObject({ type: z.literal("mini-atoms:storage:init") });
 const snapshot = z.array(z.tuple([z.string(), z.string()]));
 
-export function previewStorage(projectId: string, onError: () => void) {
+export function previewStorage(
+  projectId: string,
+  onError: () => void,
+  historical: boolean,
+) {
   const key = "mini-atoms:storage:" + projectId;
   function read() {
     try {
@@ -35,7 +39,11 @@ export function previewStorage(projectId: string, onError: () => void) {
     }
   }
   return {
-    receive(target: Window, data: unknown, pending: boolean) {
+    receive(
+      target: Pick<Window, "postMessage">,
+      data: unknown,
+      pending: boolean,
+    ) {
       if (pending && init.safeParse(data).success) {
         initial = read();
         queued.clear();
@@ -48,6 +56,9 @@ export function previewStorage(projectId: string, onError: () => void) {
         );
         return;
       }
+      // Both templates keep their own in-memory copy after initialization.
+      // Trial writes stay in that frame, even before it reports ready.
+      if (historical) return;
       const result = write.safeParse(data);
       if (!result.success) return;
       const { key: name, value } = result.data;
@@ -59,7 +70,7 @@ export function previewStorage(projectId: string, onError: () => void) {
     },
     // Reload a hidden frame if an operation in the old app changed its inputs.
     commit() {
-      if (!initial) return true;
+      if (historical || !initial) return true;
       const latest = read();
       if (!latest) return true;
       if (

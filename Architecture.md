@@ -93,6 +93,8 @@ Worker 通过 OpenAI Node.js SDK 非流式调用 DeepSeek。规划和代码生�
 
 **版本记录。** [项目详情](src/server/services/project.service.ts)按项目查询关联任务成功的版本，交付消息仅补充说明。工作台根据发布指针标记「已发布」，根据已挂载的预览版本 ID 标记「正在查看」。启动失败回退后，失败版本从列表移除。
 
+**历史试用。** 选择历史版本只改变工作台的预览目标。按[决策 025](docs/decisions/025-history-preview.md)隔离历史窗口的存储写入。历史版本加载失败时保留原画面，不调用发布失败接口。返回当前版时重新查询发布指针。
+
 **预览切换。** [工作台](src/components/workspace/PreviewPanel.tsx)保留旧 iframe，直到新窗口发送 `mini-atoms:ready`，再切换画面并显示交付说明。启动报错或 15 秒未就绪时，在线状态下重载一次。重试后若超时，工作台再请求预览 HTML，只有请求成功或返回 404 才上报。离线或网络中断时不触发回退。
 
 **回退。** 服务端只接受当前游客、项目和当前版本匹配的回退请求。回退后恢复基线指针，首次发布则清空指针。失败版本留存，关联 Job 改为 `failed`，该版本资源停止提供。
@@ -103,7 +105,7 @@ Worker 通过 OpenAI Node.js SDK 非流式调用 DeepSeek。规划和代码生�
 | --- | --- |
 | [SQLite](prisma/schema.prisma) | 默认 `data/mini-atoms.db`。保存游客、项目、消息、任务、版本和模型用量。每次模型请求在同一条 `UsageLog` 上补记诊断，避免重复统计用量。 |
 | [项目目录](src/server/lib/project-files.ts) | 默认 `data/projects/<projectId>/`。按 Job 分隔 `metadata/` 中的规格和 `candidates/` 中的候选源码，按版本在 `versions/` 保存源码与 `dist/`。 |
-| [浏览器存储](src/components/workspace/previewStorage.ts) | 工作台按项目代理 localStorage，同项目跨版本共用数据。账目等业务数据不在平台备份中。待挂载窗口的写入暂存，旧版有新写入时重新加载新版，避免覆盖。 |
+| [浏览器存储](src/components/workspace/previewStorage.ts) | 工作台按项目代理 localStorage，同项目的正式版本共用数据，历史试用只读入副本。账目等业务数据不在平台备份中。待挂载窗口的写入暂存，旧版有新写入时重新加载新版，避免覆盖。 |
 
 - **身份与资源。** 服务端通过有效期 30 天、访问时续期的 HttpOnly Cookie 识别游客。预览 HTML 校验游客身份，脚本和样式使用绑定项目与版本的一小时签名路径。不要分享签名链接。平台保存版本记录，当前界面仅展示可用版本。
 - **浏览器隔离。** iframe 允许脚本及表单事件，不授予同源权限。[内容安全策略](src/shared/preview.ts)禁止表单外发。工作台校验消息来源窗口，按绑定项目处理读写。

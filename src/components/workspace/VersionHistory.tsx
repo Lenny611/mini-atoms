@@ -14,8 +14,12 @@ export function VersionHistory({
   versions,
   publishedVersionId,
   mountedVersionId,
+  onOpen,
+  onTry,
 }: Pick<z.infer<typeof projectDetails>, "versions" | "publishedVersionId"> & {
   mountedVersionId?: string;
+  onOpen: () => void;
+  onTry?: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -25,7 +29,10 @@ export function VersionHistory({
         variant="outline"
         aria-haspopup="dialog"
         className="rounded-xl border-line"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          dialog.current?.showModal();
+          onOpen();
+        }}
       >
         <History aria-hidden />
         版本记录
@@ -89,6 +96,20 @@ export function VersionHistory({
                       <span className="rounded-full bg-accent px-2 py-1 text-xs font-semibold text-primary">
                         正在查看
                       </span>
+                    )}
+                    {!viewing && version.id !== publishedVersionId && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="rounded-lg border-line text-primary"
+                        disabled={!onTry}
+                        onClick={() => {
+                          dialog.current?.close();
+                          onTry?.(version.id);
+                        }}
+                      >
+                        试用
+                      </Button>
                     )}
                     <time
                       dateTime={version.createdAt}

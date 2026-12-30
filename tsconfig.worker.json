@@ -12,6 +12,7 @@
   },
   "include": [
     "src/server/workers/main.ts",
+    "src/server/sandbox/executor.ts",
     "src/server/agent/model.ts",
     "src/server/agent/tool-loop.ts"
   ]

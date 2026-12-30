@@ -1,6 +1,6 @@
 # 013 · F3 构建沙箱隔离
 
-**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1 离线通过。
+**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1、F3.2 离线通过。
 
 ## 交付目标
 
@@ -78,9 +78,9 @@
 
 ### F3.2 · 准备可信运行文件与可用性检查
 
-- [ ] **目标与范围**　按两套锁文件准备只读模板依赖和浏览器运行文件清单。明确 Node、原生包、字体、Playwright、Chromium 及可信入口的版本关系。核对 [Worker 编译入口](../../tsconfig.worker.json)，显式纳入独立执行器入口，确保干净构建能产出。执行器不加载 Worker 的 local-env、Prisma 或模型模块。
-- [ ] **验收**　按执行模式检查所需运行文件。macOS 本地模式无需 bwrap 或 systemd，缺模板或版本不匹配时返回固定原因。运行时不联网安装。静态检查只证明依赖齐备，权限和进程启动由后续步骤确认。
-- [ ] **验证**　用干净构建目录检查两套清单及执行器入口，模拟缺失和版本漂移。实际编译与 Chromium 启动分别在 F3.4、F3.5 验收。
+- [x] **目标与范围**　按两套锁文件准备只读模板依赖和浏览器运行文件清单。明确 Node、原生包、字体、Playwright、Chromium 及可信入口的版本关系。核对 [Worker 编译入口](../../tsconfig.worker.json)，显式纳入独立执行器入口，确保干净构建能产出。执行器不加载 Worker 的 local-env、Prisma 或模型模块。
+- [x] **验收**　按执行模式检查所需运行文件。macOS 本地模式无需 bwrap 或 systemd，缺模板或版本不匹配时返回固定原因。运行时不联网安装。静态检查只证明依赖齐备，权限和进程启动由后续步骤确认。
+- [x] **验证**　用干净构建目录检查两套清单及执行器入口，模拟缺失和版本漂移。实际编译与 Chromium 启动分别在 F3.4、F3.5 验收。
 
 ### F3.3 · 限制执行权限与回收资源
 
@@ -122,6 +122,14 @@
 
 - macOS arm64，Node.js 22.23.2，npm 10.9.8。主 Agent 在临时副本复验，`npm run test:backend -- f3-` 的 [8 项测试](../../tests/f3-protocol.spec.ts)全部通过，覆盖模式、双框架、越权字段、字节上限、乱序、标识不符、断连及错误分类。`npm run check`、`npm run build:worker`、`npm run build` 均通过。
 - 本次仅通过内存数据模拟通信。F3.3 负责实际套接字读写、每连接单请求、断连回收及退出证据。F3.6 接入业务入口前，现有构建方式不变。未运行真实模型或服务器验收。
+
+### F3.2 · 离线静态检查通过
+
+[运行文件清单](../../src/server/sandbox/runtime.ts)依据各自锁文件核对模板、依赖版本、编译入口及目标平台原生文件。React 与 Vue 的 Vite 分别为 8.4.5、8.4.6，Rolldown 分别为 1.5.1、1.6.0。Playwright 1.66.1 对应 Headless Shell 修订版 1260。[独立入口](../../src/server/sandbox/executor.ts)本阶段只支持静态检查，准备方式见[环境说明](../environment.md#f32-沙箱运行文件静态检查)。
+
+- macOS arm64，Node.js 22.23.2，npm 10.9.8。在临时副本空输出目录执行 `npm run build:worker`，确认独立入口未加载 local-env、Prisma、模型模块或宿主构建器。未设置浏览器通道时，旧缓存 1217 未被选用，本机选中 Chrome。分别移除两框架的 Oxide 二进制文件、样式入口，均返回 dependency。
+- 首次 Web 构建发现测试子进程缺少 NODE_ENV，后续检查发现测试生成的 JS 被 ESLint 扫描。已限定测试环境并在用例结束时清理临时发布目录。复验 `npm run test:backend -- f3-` 通过 12/12，含 [F3.2 四项](../../tests/f3-runtime.spec.ts)。`npm run check`、`npm run build:worker` 和 `npm run build` 均通过。
+- Linux 浏览器和字体使用模拟文件验证目录与版本检查。实际 Linux 发布目录、只读挂载、编译与浏览器启动未验，随 F3.3–F3.5 实施。本次未接入生产入口，未调用真实模型。
 
 ### 后续验收
 

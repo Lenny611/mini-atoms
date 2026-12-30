@@ -36,6 +36,25 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## F3.2 沙箱运行文件静态检查
+
+本节供准备隔离测试环境时使用。当前 Worker 尚未切换到沙箱。macOS 无需安装 Bubblewrap，使用上文的两套模板和本机 Chrome 或 Playwright 配套的 Chromium，运行 `npm run test:backend -- f3-runtime` 检查本地依赖和执行器编译入口。
+
+Linux 在独立发布目录准备运行文件。使用 [.nvmrc](../.nvmrc) 指定的 Node.js，在目标平台按上文分别安装平台、React、Vue 依赖，保留开发依赖和原生包。不要从 Mac 复制 node_modules。管理员预置以下文件，执行器只读使用。
+
+- `/usr/bin/bwrap` 和两套模板各自锁定的编译器、Vite、Rolldown、Tailwind CSS Oxide 和 Lightning CSS。
+- `out/sandbox/browsers/chromium_headless_shell-<修订版>/` 下放置完整的 Linux Headless Shell 解压目录。修订版取自已锁定的 `node_modules/playwright-core/browsers.json` 中的 `chromium-headless-shell`。x64 子目录为 `chrome-headless-shell-linux64`，保留可执行权限和同目录的 `icudtl.dat`。
+- `out/sandbox/fonts/sans.ttf` 和 `out/sandbox/fonts/fonts.conf` 用于浏览器字体与配置。
+
+从发布根目录执行以下命令，编译后检查两个框架，不启动 Worker 或浏览器。
+
+```sh
+npm run build:worker
+node out/worker/server/sandbox/executor.js --check
+```
+
+检查通过时退出码为 0，失败时仅输出固定原因。检查不联网安装依赖，不验证真实挂载、资源限制、字体渲染或进程启动。后续验收见 [F3 计划](plans/013-build-sandbox.md)。
+
 ## F2.3 恢复任务升级
 
 等待正在运行的任务结束，停止 Web 和 Worker，先备份数据库与项目目录。使用相同的数据库地址执行 `npm run db:generate` 和 `npm run db:migrate`，再重新构建并启动两个进程。迁移为已有任务保留空的恢复来源。旧 Worker 无法区分历史恢复和普通修改，不可与新 Web 混用。开发库和线上库需分别安排升级。

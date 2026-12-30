@@ -1,7 +1,12 @@
 import { frameworkConfig } from "../lib/framework";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { verifyAndPublish } from "../agent/verify";
-import { buildAndVerify, VerificationError } from "../agent/build";
+import { SandboxError } from "../sandbox/protocol";
+import {
+  buildAndVerify,
+  checkBuildReady,
+  VerificationError,
+} from "../agent/build";
 import {
   EmptyTaskOutputError,
   generateCandidate,
@@ -118,15 +123,26 @@ export async function runNextJob(
       dataRoot,
       baseline,
     };
+    await checkBuildReady(framework);
     const delivery = await generateCandidate(db, input);
     if (delivery)
       await verifyAndPublish(
         db,
-        { jobId: job.id, projectId: job.projectId, candidate, delivery },
+        {
+          jobId: job.id,
+          projectId: job.projectId,
+          candidate,
+          delivery,
+          baseVersionId: job.baseVersionId,
+          framework: project.framework,
+        },
         dataRoot,
       );
   } catch (error) {
     await stopJob(db, job.id, stopReason(error));
+  } finally {
+    // Keep generation checkpoints for diagnostics, never the temporary build.
+    await cleanCandidate(join(candidate, "dist"));
   }
   return true;
 }
@@ -183,13 +199,16 @@ async function restoreVersion(
       mode === "prepare-only"
     )
       return;
+    await checkBuildReady(framework);
     await prepareCandidate(path, candidate, framework);
     const stages = {
       typecheck: ["检查代码类型", 35],
       build: ["构建应用", 65],
       runtime: ["验证应用启动", 85],
     } as const;
-    await buildAndVerify(candidate, {
+    const verified = await buildAndVerify(candidate, {
+      jobId,
+      round: 0,
       framework,
       async onStage(stage) {
         const [label, progress] = stages[stage];
@@ -198,25 +217,47 @@ async function restoreVersion(
       },
     });
     if (!(await updateProgress(db, jobId, "发布恢复版本", 98))) return;
-    await publishVersion(db, jobId, dataRoot, undefined, {
-      baseVersionId,
-      restoreFromVersionId,
-      framework: source.project.framework,
-    });
+    await publishVersion(
+      db,
+      jobId,
+      {
+        projectId,
+        verified,
+        baseVersionId,
+        restoreFromVersionId,
+        framework: source.project.framework,
+      },
+      dataRoot,
+    );
   } catch (error) {
     await stopJob(
       db,
       jobId,
-      error instanceof VerificationError
-        ? "历史版本未通过验证，已保留当前版本。"
-        : "无法恢复历史版本，请检查版本记录后重试。",
+      error instanceof SandboxError
+        ? stopReason(error)
+        : error instanceof VerificationError
+          ? "历史版本未通过验证，已保留当前版本。"
+          : "无法恢复历史版本，请检查版本记录后重试。",
     );
   } finally {
-    if (candidate) await rm(candidate, { recursive: true, force: true });
+    if (candidate) await cleanCandidate(candidate);
+  }
+}
+
+// Job state has already been decided. A residue must not terminate the queue.
+async function cleanCandidate(path: string) {
+  try {
+    await rm(path, { recursive: true, force: true, maxRetries: 2 });
+  } catch {
+    console.error("候选目录清理失败");
   }
 }
 
 function stopReason(error: unknown) {
+  if (error instanceof SandboxError)
+    return error.reason === "configuration"
+      ? "构建模式配置无效，请联系管理员。"
+      : "构建执行环境不可用，请联系管理员。";
   if (
     error instanceof BudgetExceededError ||
     error instanceof DeepSeekRequestError

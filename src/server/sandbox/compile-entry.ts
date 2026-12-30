@@ -11,7 +11,7 @@ import {
 import { requireFramework, type Framework } from "../lib/framework";
 
 type Stage = "typecheck" | "build";
-class CompilerTimeout extends Error {}
+export class CompilerTimeout extends Error {}
 
 function diagnostic(stage: Stage, paths: string[], output: string) {
   if (stage === "typecheck") {
@@ -31,11 +31,11 @@ function diagnostic(stage: Stage, paths: string[], output: string) {
   }
 }
 
-async function compileSources(
+export async function compileSources(
   framework: Framework,
   paths: string[],
   cwd: string,
-  progress: (stage: Stage) => void,
+  progress: (stage: Stage) => void | Promise<void>,
 ) {
   const config = requireFramework(framework);
   const compiler =
@@ -48,7 +48,7 @@ async function compileSources(
   for (const path of paths)
     checkSource(path, sources[path], sources, config, compiler);
   for (const stage of ["typecheck", "build"] as const) {
-    progress(stage);
+    await progress(stage);
     const checking = stage === "typecheck";
     const bin = join(
       cwd,
@@ -91,9 +91,9 @@ async function compileSources(
 
 if (require.main === module) {
   const [framework, ...paths] = process.argv.slice(2);
-  compileSources(framework as Framework, paths, process.cwd(), (stage) =>
-    process.stdout.write(stage + "\n"),
-  ).catch((error: unknown) => {
+  compileSources(framework as Framework, paths, process.cwd(), (stage) => {
+    process.stdout.write(stage + "\n");
+  }).catch((error: unknown) => {
     if (error instanceof VerificationError) {
       process.stdout.write(
         JSON.stringify({ stage: error.stage, diagnostic: error.message }),

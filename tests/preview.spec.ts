@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeFile, readFile } from "node:fs/promises";
+import { writeFile, readFile, unlink } from "node:fs/promises";
 import { createDatabase } from "../src/server/lib/prisma";
 import { projectFiles } from "../src/server/lib/project-files";
 import { claimNextJob } from "../src/server/services/job.service";
@@ -143,6 +143,8 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     return {
       projectId: job.projectId,
       jobId: job.id,
+      baseVersionId: job.baseVersionId,
+      framework: "react",
       prompt: "记账",
       candidate,
     };
@@ -509,6 +511,7 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
     // Simulate damage after publication, never replace a healthy iframe with it.
     const html2 = await readFile(join(second.distPath, "index.html"), "utf8");
     const entry = html2.match(/src="\.\/(assets\/[^"]+\.js)"/)![1];
+    await unlink(join(second.distPath, entry));
     await writeFile(
       join(second.distPath, entry),
       'parent.postMessage({type:"mini-atoms:error"},"*")',
@@ -539,6 +542,7 @@ test("B6/G4/C4/R3 分任务生成与恢复、单端口表单、版本升级、�
       "utf8",
     );
     const silent = independentHtml.match(/src="\.\/(assets\/[^"]+\.js)"/)![1];
+    await unlink(join(independent.distPath, silent));
     await writeFile(join(independent.distPath, silent), "void 0");
     await reopened.goto("/workspace/" + other.projectId);
     await expect(
@@ -579,7 +583,13 @@ test("V3 规划纠正期间和 R3 恢复耗尽或额度用完后，工作台保�
     await writeFile(join(candidate, "src/App.tsx"), ledger);
     const first = await verifyAndPublish(
       db,
-      { ...where, jobId: job.id, candidate },
+      {
+        ...where,
+        jobId: job.id,
+        candidate,
+        baseVersionId: job.baseVersionId,
+        framework: "react",
+      },
       root,
     );
     await expect(bar).toHaveAttribute("value", "100", { timeout: 12000 });

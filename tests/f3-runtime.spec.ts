@@ -157,4 +157,33 @@ test("F3.2 空目录编译独立执行器，不加载业务环境、数据库或
     stderr: process.platform === "linux" ? "dependency\n" : "configuration\n",
     stdout: "",
   });
+
+  // Standalone test processes read only the mode, once, from the project root.
+  const mode = join(out, "server/lib/build-mode.js");
+  const inspect = async (value?: string) => {
+    const { stdout, stderr } = await run(
+      process.execPath,
+      [
+        "-e",
+        `const {reportBuildMode} = require(process.argv[1]);
+       process.env.MINI_ATOMS_BUILD_MODE = "changed";
+       reportBuildMode();
+       if (process.env.DEEPSEEK_API_KEY || process.env.DATABASE_URL) process.exit(1)`,
+        mode,
+      ],
+      { cwd: root, env: { ...options.env, MINI_ATOMS_BUILD_MODE: value } },
+    );
+    return stdout + stderr;
+  };
+  if (process.platform === "darwin")
+    expect(await inspect()).toContain("MINI_ATOMS_BUILD_MODE=local");
+  const expected = process.platform === "darwin" ? "local" : "sandbox";
+  await put(
+    join(root, ".env.local"),
+    "DEEPSEEK_API_KEY=unused\nDATABASE_URL=unused\nMINI_ATOMS_BUILD_MODE=" +
+      expected,
+  );
+  expect(await inspect()).toContain("构建模式 " + expected);
+  expect(await inspect("")).toContain("构建模式不可用");
+  expect(await inspect("unknown")).toContain("构建模式不可用");
 });

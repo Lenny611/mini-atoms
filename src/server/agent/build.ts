@@ -1,70 +1,49 @@
-import { previewFiles } from "../sandbox/browser-entry";
-import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
-import { BrowserFailure, verifyBrowser } from "../sandbox/browser";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
-import * as vueCompiler from "@vue/compiler-sfc";
-import { compilerArgs, checkSource, VerificationError } from "./source-policy";
-import { prepareCandidate, readSources } from "./files";
+import { buildMode } from "../lib/build-mode";
+import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
+import {
+  copyPublishedDist,
+  readDist,
+  withSealedDist,
+  type SealedDist,
+} from "../sandbox/artifacts";
+import { BrowserFailure, verifyBrowser } from "../sandbox/browser";
+import { compileSources, CompilerTimeout } from "../sandbox/compile-entry";
+import { checkSocket } from "../sandbox/connection";
+import {
+  createRequest,
+  encodeControl,
+  SandboxError,
+  type SandboxStage,
+} from "../sandbox/protocol";
+import { checkRuntime } from "../sandbox/runtime";
+import { withSandboxBuild } from "../sandbox/worker";
+import { readBuildSources } from "./files";
+import { VerificationError } from "./source-policy";
 
-type Stage = "typecheck" | "build" | "runtime";
 type Options = {
   framework?: FrameworkConfig;
-  onStage?: (stage: Stage) => Promise<void>;
+  jobId?: string;
+  round?: number;
+  onStage?: (stage: SandboxStage) => Promise<void>;
+};
+export type VerifiedBuild = {
+  check(sourcePath: string): Promise<void>;
 };
 export { VerificationError };
-
-async function compile(
-  root: string,
-  cwd: string,
-  stage: "typecheck" | "build",
-  framework: FrameworkConfig,
-) {
-  const checking = stage === "typecheck";
-  try {
-    await promisify(execFile)(
-      join(root, "node_modules/.bin", checking ? framework.typecheck : "vite"),
-      // The release's shared node_modules is read-only. Avoid Vite's .vite-temp.
-      compilerArgs(checking),
-      {
-        cwd,
-        timeout: 30000,
-        killSignal: "SIGKILL",
-        env: { PATH: process.env.PATH, NODE_ENV: "production" },
-      },
-    );
-  } catch (error) {
-    const { stdout, stderr, code } = error as {
-      stdout?: string;
-      stderr?: string;
-      code?: string;
-    };
-    if (code === "ENOENT") throw new Error("请先安装模板依赖");
-    const diagnostic = (checking ? stdout : stderr)
-      ?.split("\n")
-      .filter(
-        (line) =>
-          (/^src\/.+error TS\d+|^ERROR|^Error:|^\[plugin/i.test(line) &&
-            !line.includes("/")) ||
-          /^src\/.+error TS\d+/.test(line),
-      )
-      .map((line) => line.replaceAll(root, ".").slice(0, 240))
-      .slice(0, 5)
-      .join("\n");
-    throw new VerificationError(
-      stage,
-      diagnostic ||
-        (checking
-          ? "TypeScript 类型检查失败"
-          : "Vite 构建失败，请检查模块引用和样式语法。"),
-    );
-  }
-}
 
 export function localBrowserOptions() {
   return {
@@ -74,47 +53,105 @@ export function localBrowserOptions() {
   };
 }
 
-export async function buildAndVerify(
-  candidate: string,
-  options: Options = {},
-): Promise<void> {
-  const framework = options.framework ?? FRAMEWORKS.react;
-  const template = resolve(framework.template);
+export async function checkBuildReady(config: FrameworkConfig) {
+  const mode = buildMode();
+  const framework = config === FRAMEWORKS.vue3 ? "vue3" : "react";
+  if (FRAMEWORKS[framework] !== config) throw new SandboxError("configuration");
+  const runtime = await checkRuntime(
+    mode,
+    framework,
+    mode === "sandbox" ? "/opt/mini-atoms/sandbox" : undefined,
+  );
+  if (mode === "sandbox") await checkSocket();
+  return { mode, framework, ...runtime } as const;
+}
+
+async function buildLocal(
+  runtime: Awaited<ReturnType<typeof checkBuildReady>>,
+  sources: ReadonlyMap<string, Buffer>,
+  consume: (dist: SealedDist) => Promise<VerifiedBuild>,
+  onStage: Options["onStage"],
+) {
+  const { template, browser, framework } = runtime;
   const root = await mkdtemp(join(tmpdir(), "mini-atoms-check-"));
   const cwd = join(root, "app");
   try {
-    const sources = await readSources(candidate, undefined, framework);
-    await mkdir(cwd);
-    await prepareCandidate(template, cwd, framework);
-    for (const [file, source] of Object.entries(sources)) {
-      checkSource(file, source, sources, framework, vueCompiler);
+    await mkdir(join(cwd, "src"), { recursive: true });
+    for (const file of template.files)
+      await copyFile(join(template.template, file), join(cwd, file));
+    for (const [file, source] of sources) {
       await mkdir(dirname(join(cwd, file)), { recursive: true });
-      await writeFile(join(cwd, file), source);
+      await writeFile(join(cwd, file), source, { flag: "wx" });
     }
-    await symlink(
-      join(template, "node_modules"),
-      join(root, "node_modules"),
-      "dir",
+    await symlink(template.modules, join(root, "node_modules"), "dir");
+    await compileSources(framework, [...sources.keys()], cwd, (stage) =>
+      onStage?.(stage),
     );
-    for (const stage of ["typecheck", "build"] as const) {
-      await options.onStage?.(stage);
-      await compile(root, cwd, stage, framework);
-    }
-    await options.onStage?.("runtime");
-    const dist = join(cwd, "dist");
-    try {
-      await verifyBrowser(await previewFiles(dist), localBrowserOptions());
-    } catch (error) {
-      if (error instanceof BrowserFailure && error.reason === "application")
-        throw new VerificationError("runtime", error.message);
-      throw error;
-    }
-    await cp(dist, join(candidate, "dist"), {
-      recursive: true,
-      force: false,
-      errorOnExist: true,
+    const files = await readDist(join(cwd, "dist"));
+    return await withSealedDist(files, async (dist) => {
+      await onStage?.("runtime");
+      await verifyBrowser(await dist.read(), {
+        executablePath: browser.executable,
+        channel: "channel" in browser ? browser.channel : undefined,
+      });
+      await dist.read();
+      return consume(dist);
     });
+  } catch (error) {
+    if (error instanceof BrowserFailure) {
+      if (error.reason === "application")
+        throw new VerificationError("runtime", error.message);
+      throw new SandboxError(error.reason);
+    }
+    if (error instanceof CompilerTimeout) throw new SandboxError("timeout");
+    if (error instanceof VerificationError || error instanceof SandboxError)
+      throw error;
+    throw new SandboxError("unknown");
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true }).catch(() => {
+      throw new SandboxError("cleanup");
+    });
   }
+}
+
+export async function buildAndVerify(
+  candidate: string,
+  options: Options = {},
+): Promise<VerifiedBuild> {
+  const config = options.framework ?? FRAMEWORKS.react;
+  const runtime = await checkBuildReady(config);
+  const task = {
+    framework: runtime.framework,
+    jobId: options.jobId ?? randomUUID(),
+    round: options.round ?? 0,
+  };
+  const sources = await readBuildSources(candidate, config);
+  async function consume(dist: SealedDist): Promise<VerifiedBuild> {
+    await copyPublishedDist(dist.directory, join(candidate, "dist"));
+    return {
+      // The sealed temporary directory is gone by publish time. Recheck
+      // the unpublished copy against the retained bytes and digest list.
+      async check(sourcePath) {
+        const snapshot = await readBuildSources(sourcePath, config);
+        if (!isDeepStrictEqual(snapshot, sources)) throw new SandboxError();
+        await dist.read(join(sourcePath, "dist"));
+      },
+    };
+  }
+  if (runtime.mode === "sandbox")
+    return withSandboxBuild(task, sources, consume, {
+      onStage: options.onStage,
+    });
+  // Apply the same path, identity and control-frame limits even without IPC.
+  encodeControl(
+    createRequest({
+      ...task,
+      operation: "compile",
+      files: Array.from(sources, ([path, data]) => ({
+        path,
+        bytes: data.length,
+      })),
+    }),
+  );
+  return buildLocal(runtime, sources, consume, options.onStage);
 }

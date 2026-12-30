@@ -79,6 +79,7 @@ start() {
   for ((i=0;i<40;i++)); do
     running worker && running web || return 1
     if grep -q '后台任务服务已启动' "$run/worker.log"; then
+      grep -m 1 "^构建模式" "$run/worker.log" || true
       trap - EXIT
       echo "Web 和 Worker 已启动 $url"
       return

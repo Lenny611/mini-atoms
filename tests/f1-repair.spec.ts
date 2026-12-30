@@ -118,7 +118,8 @@ test("F1.5 Vue 修复定位子组件并发布，挂载异常回到入口，重�
       previous?: { projectId: string; sourcePath: string },
     ) {
       const job = await acceptPrompt(db, guest, prompt, previous?.projectId);
-      await claimNextJob(db);
+      const claimed = await claimNextJob(db);
+      if (!claimed) throw new Error("缺少待执行任务");
       const candidate = await projectFiles(dataRoot).candidateDirectory(
         job.projectId,
         job.jobId,
@@ -132,7 +133,13 @@ test("F1.5 Vue 修复定位子组件并发布，挂载异常回到入口，重�
         baseline: previous?.sourcePath,
       });
       if (!delivery) throw new Error("未完成交付");
-      return { ...job, candidate, delivery };
+      return {
+        ...job,
+        candidate,
+        delivery,
+        baseVersionId: claimed.baseVersionId,
+        framework: "vue3",
+      };
     }
     const first = await generate("用 Vue 3 做个书架");
     const original = await verifyAndPublish(db, first, dataRoot);

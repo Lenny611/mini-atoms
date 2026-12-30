@@ -115,7 +115,11 @@ test("G4 逐项交付后统一验证，仅发布一次，后续修改失败保�
         .progress,
     ).toBe(70);
     expect(await db.version.count()).toBe(0);
-    const version = await verifyAndPublish(db, initial, dataRoot);
+    const version = await verifyAndPublish(
+      db,
+      { ...initial, baseVersionId: null, framework: "react" },
+      dataRoot,
+    );
     expect(await db.version.count()).toBe(1);
     const before = await readSources(version.sourcePath);
     const edit = await start("改成绿色按钮，点击加二", version);

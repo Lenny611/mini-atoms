@@ -1,10 +1,10 @@
 import { FRAMEWORKS, type FrameworkConfig } from "../lib/framework";
+import { readExact, SANDBOX_LIMITS, SandboxError } from "../sandbox/files";
 import { constants } from "node:fs";
 import {
   copyFile,
   lstat,
   mkdir,
-  readFile,
   readdir,
   unlink,
   writeFile,
@@ -140,7 +140,9 @@ async function assertDirectory(path: string) {
 // into dependencies, build products or hidden directories.
 async function inventory(root: string, framework: FrameworkConfig) {
   await assertDirectory(root);
-  const files: string[] = [];
+  const files = new Map<string, number>();
+  let count = 0;
+  let total = 0;
   async function visit(parent: string) {
     for (const name of await readdir(join(root, parent))) {
       const path = parent ? parent + "/" + name : name;
@@ -159,7 +161,14 @@ async function inventory(root: string, framework: FrameworkConfig) {
           isReadOnlyTemplate(path, framework) ||
           writable(path, framework))
       ) {
-        files.push(path);
+        // Bound snapshots before copying, indexing or allocating a build request.
+        if (stat.size > SANDBOX_LIMITS.file) throw new SandboxError("resource");
+        if (writable(path, framework)) {
+          total += stat.size;
+          if (++count > SANDBOX_LIMITS.count || total > SANDBOX_LIMITS.total)
+            throw new SandboxError("resource");
+        }
+        files.set(path, stat.size);
       } else {
         throw new Error("工程包含不支持的文件或目录");
       }
@@ -183,9 +192,9 @@ export async function prepareCandidate(
     framework.app,
     framework.styles,
   ]) {
-    if (!files.includes(required)) throw new Error("工程缺少模板必需文件");
+    if (!files.has(required)) throw new Error("工程缺少模板必需文件");
   }
-  for (const path of files) {
+  for (const path of files.keys()) {
     const target = join(candidateDir, path);
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     await copyFile(join(sourceDir, path), target, constants.COPYFILE_EXCL);
@@ -207,13 +216,17 @@ async function snapshotSources(
   selected?: ReadonlySet<string>,
 ) {
   const sources: Record<string, string> = {};
-  for (const path of await inventory(candidateDir, framework)) {
+  for (const [path, size] of await inventory(candidateDir, framework)) {
     if (writable(path, framework) && (!selected || selected.has(path))) {
-      sources[path] = await readFile(join(candidateDir, path), "utf8");
+      sources[path] = (
+        await readExact(join(candidateDir, path), size)
+      ).toString("utf8");
     } else if (includeTemplate && isReadOnlyTemplate(path, framework)) {
       // Filter before the snapshot is shared by listing, reading and searching.
       try {
-        const text = await readFile(join(candidateDir, path), "utf8");
+        const text = (await readExact(join(candidateDir, path), size)).toString(
+          "utf8",
+        );
         if (path === "package.json") {
           const summary = manifest.safeParse(JSON.parse(text));
           if (summary.success)
@@ -228,6 +241,17 @@ async function snapshotSources(
       }
     }
   }
+  return sources;
+}
+
+export async function readBuildSources(
+  root: string,
+  framework: FrameworkConfig,
+) {
+  const sources = new Map<string, Buffer>();
+  for (const [path, size] of await inventory(root, framework))
+    if (writable(path, framework))
+      sources.set(path, await readExact(join(root, path), size));
   return sources;
 }
 

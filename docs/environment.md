@@ -15,6 +15,13 @@
 | Tailwind CSS / @tailwindcss/postcss | 4.3.5 / 4.3.5 |
 | ESLint / Prettier | 9.39.5 / 3.10.3 |
 
+## 构建模式和前置条件
+
+- 可信 macOS 开发先在仓库根目录 `.env.local` 添加 `MINI_ATOMS_BUILD_MODE=local`，或在当前终端执行 `export MINI_ATOMS_BUILD_MODE=local`。本机构建需要两套模板各自的依赖和可用的 Chromium 或 Chrome，缺少 Linux 隔离。测试入口只从该文件取构建模式，保留离线空密钥及临时数据库。
+- Worker 启动时读取配置，进程变量优先，修改后需重启。开发脚本显示 Worker 报告的模式或配置提示。未设置时默认要求 sandbox，空值、未知值、非 macOS 的 local 均无效。模式无效时 Worker 仍可领取任务，在调用模型前停止。旧版预览可继续读取。仅准备目录的 `--prepare-only` 不要求执行器。
+- Linux 使用 [Worker 附加配置](../deploy/systemd/mini-atoms-worker.service.d/sandbox.conf) 指定 sandbox。需先在隔离机完成下文的运行文件、服务权限和回收验收。Worker 需能读取管理员维护的 `/opt/mini-atoms/sandbox` 运行文件及检查可执行权限，执行器和 Worker 均不得写入该目录。确保平台与执行器同版，并为 Worker 保留平台模板源码。执行器无需读取平台数据目录。
+- 首次调用模型前检查所选框架的运行文件、浏览器和沙箱模式下的套接字权限。静态检查无法保证服务可启动。实际连接、资源或协议异常会停止本轮，保留已发生的模型用量，不转用本机执行。Linux 真实服务链路仍待验收。
+
 ## 安装与启动
 
 以下命令适用于已包含 P1 工程文件的工作区，在仓库根目录执行。使用 nvm 的开发者首次运行以下命令。已有对应版本的其他 Node.js 环境可跳过 nvm 步骤。
@@ -40,7 +47,7 @@ npm run db:migrate
 
 本机已安装 Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- f3-browser f3-executor f3-protocol b6-build f1-build g2-planning --workers=1`。使用临时 Unix 套接字及离线样本。固定交互场景由测试入口另开一次浏览器，读取同一份已构建产物。工具调用的计数和页面文案场景在 f3-browser 离线复验，无需运行收费脚本。
 
-Linux 测试发布包需保留 `out/worker/` 下的 `server/sandbox/browser-entry.js`、`server/sandbox/browser.js` 和 `shared/preview.js`。验证沙箱只读加载这三个文件、Playwright、playwright-core、配套 Headless Shell、字体、必要运行库和本轮 dist。字体配置应指向沙箱内的 `/fonts`，浏览器使用独立临时目录。编译和验证分两次连接，验证阶段限时 30 秒。生产 Worker 的统一切换留到 F3.6。
+Linux 测试发布包需保留 `out/worker/` 下的 `server/sandbox/browser-entry.js`、`server/sandbox/browser.js` 和 `shared/preview.js`。验证沙箱只读加载这三个文件、Playwright、playwright-core、配套 Headless Shell、字体、必要运行库和本轮 dist。字体配置应指向沙箱内的 `/fonts`，浏览器使用独立临时目录。编译和验证分两次连接，验证阶段限时 30 秒。
 
 ## F3.4 编译与产物检查
 
@@ -69,7 +76,7 @@ systemd-run --wait --pipe -p User=mini-atoms -p Group=mini-atoms -p Supplementar
 
 ## F3.2 沙箱运行文件静态检查
 
-本节供准备隔离测试环境时使用。当前 Worker 尚未切换到沙箱。macOS 无需安装 Bubblewrap，使用上文的两套模板和本机 Chrome 或 Playwright 配套的 Chromium，运行 `npm run test:backend -- f3-runtime` 检查本地依赖和执行器编译入口。
+本节供准备隔离测试环境时使用。macOS 无需安装 Bubblewrap，使用上文的两套模板和本机 Chrome 或 Playwright 配套的 Chromium，运行 `npm run test:backend -- f3-runtime` 检查本地依赖和执行器编译入口。
 
 Linux 在独立发布目录准备运行文件。使用 [.nvmrc](../.nvmrc) 指定的 Node.js，在目标平台按上文分别安装平台、React、Vue 依赖，保留开发依赖和原生包。不要从 Mac 复制 node_modules。管理员预置以下文件，执行器只读使用。
 

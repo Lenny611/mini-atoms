@@ -1,9 +1,31 @@
+import { constants } from "node:fs";
+import { access, lstat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { Socket } from "node:net";
 import { SandboxError, type SandboxReader } from "./protocol";
 
 export const SANDBOX_SOCKET = "/run/mini-atoms/sandbox.sock";
+
+export async function checkSocket() {
+  try {
+    const parent = await lstat(dirname(SANDBOX_SOCKET));
+    const socket = await lstat(SANDBOX_SOCKET);
+    if (
+      !parent.isDirectory() ||
+      parent.uid !== 0 ||
+      parent.mode & 0o022 ||
+      !socket.isSocket() ||
+      socket.uid !== 0 ||
+      (socket.mode & 0o777) !== 0o660
+    )
+      throw new SandboxError("unavailable");
+    await access(SANDBOX_SOCKET, constants.W_OK);
+  } catch {
+    throw new SandboxError("unavailable");
+  }
+}
 
 // The executor sends a mode-specific greeting only after checking its cgroup.
 // A test service can never acknowledge a build or receive business data.

@@ -136,12 +136,20 @@ test("G2 独立读取任务、前序文件和私有说明，未交付不能发�
         ],
       },
     );
-    await buildAndVerify(candidate);
+    const expected = {
+      projectId: job.projectId,
+      framework: "react",
+      baseVersionId: null,
+      restoreFromVersionId: null,
+      verified: await buildAndVerify(candidate, { jobId: job.jobId }),
+    };
     await assertBuiltScenario(candidate, "planet");
-    await expect(publishVersion(db, job.jobId, dataRoot)).rejects.toThrow();
+    await expect(
+      publishVersion(db, job.jobId, expected, dataRoot),
+    ).rejects.toThrow();
     expect(await db.version.count()).toBe(0);
     await finishTask(db, job, "T2", "completed");
-    const version = await publishVersion(db, job.jobId, dataRoot);
+    const version = await publishVersion(db, job.jobId, expected, dataRoot);
     for (const name of ["SPEC.md", "plan.json"]) {
       expect(await readdir(version.sourcePath)).not.toContain(name);
       const params = {

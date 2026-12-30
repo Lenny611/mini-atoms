@@ -11,7 +11,12 @@ import { checkBudget } from "../services/usage.service";
 import { readJobSpec } from "./planning";
 import { MAX_PLAN_FILES, ModelOutputError, type ModelOutput } from "./protocol";
 import { publishVersion } from "../services/version.service";
-import { buildAndVerify, VerificationError } from "./build";
+import {
+  buildAndVerify,
+  checkBuildReady,
+  VerificationError,
+  type VerifiedBuild,
+} from "./build";
 import { readSources, writeChanges } from "./files";
 import { callModel } from "./model";
 import { sourceIndex } from "./source-index";
@@ -21,6 +26,8 @@ type Task = {
   projectId: string;
   jobId: string;
   candidate: string;
+  baseVersionId: string | null;
+  framework: string;
   delivery?: ModelOutput<"taskPlan">["delivery"];
 };
 const stages = {
@@ -70,12 +77,25 @@ export async function verifyAndPublish(
   task: Task,
   dataRoot?: string,
 ) {
-  const { projectId, jobId, candidate } = task;
-  const { project } = await db.job.findUniqueOrThrow({
-    where: { id: jobId, projectId, status: "running" },
-    select: { project: { select: { framework: true } } },
+  const { projectId, jobId, candidate, baseVersionId } = task;
+  const expected = {
+    projectId,
+    framework: task.framework,
+    baseVersionId,
+    restoreFromVersionId: null,
+  };
+  await db.job.findUniqueOrThrow({
+    where: {
+      id: jobId,
+      projectId,
+      status: "running",
+      baseVersionId,
+      restoreFromVersionId: null,
+      project: { framework: task.framework, publishedVersionId: baseVersionId },
+    },
+    select: { id: true },
   });
-  const framework = requireFramework(project.framework);
+  const framework = requireFramework(task.framework);
   const { MODEL_MAX_REPAIRS: limit, PROJECT_TOKEN_LIMIT } = modelLimits();
   let spec: string | undefined;
   let changedPaths = new Set<string>();
@@ -83,10 +103,13 @@ export async function verifyAndPublish(
     if (!(await updateProgress(db, jobId, stage, value)))
       throw new Error("任务已停止");
   }
+  let verified: VerifiedBuild;
   for (let round = 0; ; round++) {
     const start = 72 + round * 4;
     try {
-      await buildAndVerify(candidate, {
+      verified = await buildAndVerify(candidate, {
+        jobId,
+        round,
         framework,
         onStage: (stage) =>
           progress(
@@ -117,6 +140,7 @@ export async function verifyAndPublish(
         [...changedPaths],
         framework,
       );
+      await checkBuildReady(framework);
       await callModel(db, {
         projectId,
         jobId,
@@ -152,5 +176,11 @@ export async function verifyAndPublish(
     }
   }
   await progress("发布应用", 98);
-  return publishVersion(db, jobId, dataRoot, task.delivery);
+  return publishVersion(
+    db,
+    jobId,
+    { ...expected, verified },
+    dataRoot,
+    task.delivery,
+  );
 }

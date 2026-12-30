@@ -13,10 +13,8 @@ import {
   acceptPrompt,
   getProjectDetails,
 } from "../src/server/services/project.service";
-import {
-  publishVersion,
-  rollbackVersion,
-} from "../src/server/services/version.service";
+import { rollbackVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { createTestDatabase } from "./helpers/database";
 
 test("B6.4/B6.6 构建完整后发布，回退校验归属与当前指针，不覆盖新版本", async () => {
@@ -35,7 +33,7 @@ test("B6.4/B6.6 构建完整后发布，回退校验归属与当前指针，不�
     const { projectId, jobId } = await acceptPrompt(db, guest, "建立应用");
     const snapshot = () => getProjectDetails(db, guest, projectId);
     const rollback = (id: string) => rollbackVersion(db, guest, projectId, id);
-    const publish = (id: string) => publishVersion(db, id, root);
+    const publish = (id: string) => publishFixture(db, id, root);
     const build = async (id: string, source: string, css: string) => {
       const cwd = await files.candidateDirectory(projectId, id);
       await prepareCandidate(source, cwd);

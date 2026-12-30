@@ -4,6 +4,7 @@ import { mkdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { buildMode } from "../src/server/lib/build-mode";
 import { createDatabase } from "../src/server/lib/prisma";
 import { createProject } from "../src/server/services/project.service";
 import {
@@ -55,7 +56,11 @@ test("B3 关页后后台领取，重开恢复轮询，任务停止后不再轮�
     [resolve("out/worker/server/workers/main.js"), "--prepare-only"],
     {
       cwd,
-      env: { ...process.env, DEEPSEEK_API_KEY: "" },
+      env: {
+        ...process.env,
+        MINI_ATOMS_DATA_ROOT: join(cwd, "data"),
+        DEEPSEEK_API_KEY: "",
+      },
       stdio: "inherit",
     },
   );
@@ -142,7 +147,9 @@ test("B5 缺少密钥时工作台仅显示停止原因，不暴露候选文件",
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("缺少隔离测试库");
   const cwd = dirname(fileURLToPath(url));
-  await symlink(resolve("templates"), join(cwd, "templates"), "dir");
+  // The isolated Worker needs runtime metadata, never the developer's .env.local.
+  for (const name of ["templates", "node_modules", "package-lock.json"])
+    await symlink(resolve(name), join(cwd, name));
   await page.goto("/");
   await expect(page.getByText("暂无应用")).toBeVisible();
   await page.getByRole("textbox").fill("做一个记账应用");
@@ -153,7 +160,12 @@ test("B5 缺少密钥时工作台仅显示停止原因，不暴露候选文件",
     [resolve("out/worker/server/workers/main.js")],
     {
       cwd,
-      env: { ...process.env, DEEPSEEK_API_KEY: "" },
+      env: {
+        ...process.env,
+        MINI_ATOMS_BUILD_MODE: buildMode(),
+        MINI_ATOMS_DATA_ROOT: join(cwd, "data"),
+        DEEPSEEK_API_KEY: "",
+      },
       stdio: "inherit",
     },
   );

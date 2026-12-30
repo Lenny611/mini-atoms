@@ -1,4 +1,5 @@
 import "../lib/local-env";
+import { reportBuildMode } from "../lib/build-mode";
 import { setTimeout as delay } from "node:timers/promises";
 import { getDatabase } from "../lib/prisma";
 import { runNextJob } from "./generation";
@@ -8,6 +9,7 @@ async function main() {
   const mode = process.argv.includes("--prepare-only")
     ? "prepare-only"
     : "generate";
+  if (mode === "generate") reportBuildMode();
   let stopping = false;
   const stop = () => {
     stopping = true;

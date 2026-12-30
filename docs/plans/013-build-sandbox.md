@@ -1,6 +1,6 @@
 # 013 · F3 构建沙箱隔离
 
-**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.5 离线通过，F3.3–F3.5 待 Linux 实测。
+**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.6 离线通过，F3.3–F3.6 待 Linux 实测。
 
 ## 交付目标
 
@@ -13,7 +13,7 @@
 | [恢复](../decisions/026-restore-job.md) | 从 V1 取源码，以 V2 为发布基线，不使用旧 dist，不规划、不修复、不记模型用量。与普通生成共用构建入口 |
 | [发布与回退](../../src/server/services/version.service.ts) | Worker 保存源码和已验证产物，短事务复核任务、框架、来源和基线，发布到 99%。[单端口预览](../decisions/009-single-port-preview.md)就绪才切换到 100%。当前新版启动失败可回退，历史试用失败不回退 |
 
-[现有构建器](../../src/server/agent/build.ts)先检查业务导入、CSS 和 Vue 组件，再在临时目录链接宿主模板 node_modules。编译子进程只传 PATH 和 NODE_ENV，类型检查与构建各限 30 秒。Chromium 使用宿主 PATH 和 HOME，开启浏览器沙箱，拦截请求并以空存储验证受限 iframe。上述措施仍让工具接触宿主文件系统，未统一限制网络、内存、进程树和整轮时长。当前验证仅加载 HTML、JS、CSS，之后却复制整个 dist，回传前应统一收紧。
+F3 接入前的[构建器](../../src/server/agent/build.ts)先检查业务导入、CSS 和 Vue 组件，再在临时目录链接宿主模板 node_modules。编译子进程只传 PATH 和 NODE_ENV，类型检查与构建各限 30 秒。Chromium 使用宿主 PATH 和 HOME，开启浏览器沙箱，拦截请求并以空存储验证受限 iframe。上述措施仍让工具接触宿主文件系统，未统一限制网络、内存、进程树和整轮时长。当时验证仅加载 HTML、JS、CSS，之后却复制整个 dist，回传前应统一收紧。
 
 本轮不改变项目数据、游客权限、模型协议、业务存储或发布 API。宿主仍做文件清点和生成上下文的静态源码索引，需限制输入大小，不能宣称所有源码解析都已隔离。Worker 崩溃后的 Job 续跑、历史版本清理、公网开放及 F4 的通用环境诊断另行处理。
 
@@ -33,7 +33,7 @@
 ### 资源与本地开发
 
 - **交换空间**　保留宿主 Swap。每阶段物理内存上限和内存与交换合计上限均为 768 MiB，允许在总预算内换出。两项限额不可相加。F3.3 在运行不可信输入前读取该实例的 memory.limit_in_bytes 和 memory.memsw.limit_in_bytes。后者在[第一轮](014-bubblewrap-preflight.md#第一轮最小探针)未有效限制，由管理员预置固定的[服务启动前步骤](https://github.com/systemd/systemd/blob/v239/man/systemd.service.xml)，只按系统确定的本实例控制组设置合计限额。该步骤不解析请求、不接受外部路径。禁止开放控制组写权限给 Worker、执行器或沙箱。设置或核验失败则停止。
-- **macOS 本地开发**　采用服务端变量 `MINI_ATOMS_BUILD_MODE`，启动时确定一次。可信 Mac 在根目录 `.env.local` 写 `MINI_ATOMS_BUILD_MODE=local`，沿用 [mini-atoms.sh](../../mini-atoms.sh) 或独立 Worker 以及现有浏览器选择。测试进程仅取构建模式，显式进程变量优先，保留离线测试的空密钥和临时库设置。模式不得来自 HTTP、模型或生成项目。以下规则在 F3.6 接入生产入口后生效。
+- **macOS 本地开发**　采用服务端变量 `MINI_ATOMS_BUILD_MODE`，启动时确定一次。可信 Mac 在根目录 `.env.local` 写 `MINI_ATOMS_BUILD_MODE=local`，沿用 [mini-atoms.sh](../../mini-atoms.sh) 或独立 Worker 以及现有浏览器选择。测试进程仅取构建模式，显式进程变量优先，保留离线测试的空密钥和临时库设置。模式不得来自 HTTP、模型或生成项目。F3.6 已接入以下规则，Linux 仍待实测。
 
 | 配置 | 行为 |
 | --- | --- |
@@ -102,7 +102,7 @@
 
 ### F3.6 · 统一接入生成、修复、恢复和发布
 
-- [ ] **目标与范围**　在 buildAndVerify 统一选择本地或沙箱执行器，verifyAndPublish 和恢复分支共用入口。保留 macOS 显式本地路径，禁止沙箱失败后切换。同步 .env.example、开发脚本和使用说明，确保现有启动方式能发现配置错误。在 generateCandidate 前检查已知不可用条件，恢复分支直接检查执行器，保持 prepare-only 语义。逐阶段回传进度，任务停止后忽略迟到结果。在[版本服务](../../src/server/services/version.service.ts)将候选复制到未发布版本目录后、进入原事务前，核对源码与本轮输入以及 dist 与已验证清单。保留事务内任务、来源和基线复核。成功、失败及基线冲突均清理本轮临时资源。
+- [x] **目标与范围**　在 buildAndVerify 统一选择本地或沙箱执行器，verifyAndPublish 和恢复分支共用入口。保留 macOS 显式本地路径，禁止沙箱失败后切换。同步 .env.example、开发脚本和使用说明，确保现有启动方式能发现配置错误。在 generateCandidate 前检查已知不可用条件，恢复分支直接检查执行器，保持 prepare-only 语义。逐阶段回传进度，任务停止后忽略迟到结果。在[版本服务](../../src/server/services/version.service.ts)将候选复制到未发布版本目录后、进入原事务前，核对源码与本轮输入以及 dist 与已验证清单。保留事务内任务、来源和基线复核。成功、失败及基线冲突均清理本轮临时资源。
 - [ ] **验收**　明确的应用错误在原额度及轮次内修复，每轮全新验证。基础设施故障无修复请求，恢复全程零模型用量。发布内容与验证内容一致。基线变化、迟到消息和失败产物不能覆盖当前版。
 - [ ] **验证**　使用隔离库、预设响应和真实执行器复跑 [修复](../../tests/f1-repair.spec.ts)、[恢复](../../tests/f2-restore-worker.spec.ts)与[工作台](../../tests/framework-preview.spec.ts)。模拟请求前不可用、构建中断连和验证后产物替换，分别核对零模型请求、不新增修复用量和拒绝发布。核对旧版交互与下一任务。用现有 Mac 本地启动与测试入口检查双框架可用，Linux 沙箱失联时检查进程记录确认无宿主回退。
 
@@ -151,12 +151,23 @@
 
 ### F3.5 · 浏览器验证离线通过，Linux 待验
 
-[Worker](../../src/server/sandbox/worker.ts)在独立的 verify 连接中只发送封存产物，成功后再次核对摘要。[执行器](../../src/server/sandbox/executor.ts)为验证设置 30 秒期限，[浏览器沙箱](../../src/server/sandbox/verify.ts)只读挂载 dist 并在退出后复查。应用错误可进入原修复流程，浏览器异常和超时按基础设施故障处理。生产 Worker 的统一切换仍在 F3.6。
+[Worker](../../src/server/sandbox/worker.ts)在独立的 verify 连接中只发送封存产物，成功后再次核对摘要。[执行器](../../src/server/sandbox/executor.ts)为验证设置 30 秒期限，[浏览器沙箱](../../src/server/sandbox/verify.ts)只读挂载 dist 并在退出后复查。应用错误可进入原修复流程，浏览器异常和超时按基础设施故障处理。F3.5 提交时尚未切换生产 Worker。
 
 - [验证核心](../../src/server/sandbox/browser.ts)保留 Chromium 沙箱、受限 iframe、CSP、空存储握手、页面异常和可见内容检查。四处交互回调迁至[固定测试场景](../../tests/helpers/browser.ts)，交互测试额外打开一次浏览器读取同一份产物。生产协议拒绝测试场景、脚本与启动参数。收费脚本只静态核对，工具交互样例在[离线测试](../../tests/f3-browser.spec.ts)中复验。
 - macOS arm64，Node.js 22.23.2，npm 10.9.8，Chrome。React、Vue 3 表单均从 0 输入并提交 12，结果为 12。另在独立临时目录只放三个运行文件、playwright 和 playwright-core，使用[独立入口](../../src/server/sandbox/browser-entry.ts)验证两套只读构建样本。每套四个文件验证前后的 SHA-256 摘要一致。
 - `npm run check`、`npm run build:worker`、`npm run build` 和 `git diff --check` 通过。`npm run test:backend -- --workers=3` 首轮 174/177 通过，含 F3 全部 30 项。Vue 修复、恢复失败处理、版本列表三项超时。保持代码及超时限制不变，以 `npm run test:backend -- --last-failed --workers=1` 复测 3/3 通过，首次超时原因未确认。
 - 未访问服务器或调用真实模型。Linux 实际挂载、Chromium 嵌套沙箱、资源限额及整组回收待隔离机验收。
+
+### F3.6 · 统一构建与发布离线通过，Linux 待验
+
+[Worker](../../src/server/workers/generation.ts) 在生成和恢复前预检。[构建入口](../../src/server/agent/build.ts) 每轮重新检查运行条件，按启动配置选择执行方式。业务文件在复制和读取前限制大小。发布前在未发布目录复核业务文件字节及产物清单和摘要，再以领取时的基线、来源和框架进入原事务。生成保留源码检查点并清理临时 dist，恢复清理整份候选。清理异常重试后只记固定提示。
+
+- macOS arm64，Node.js 22.23.2，npm 10.9.8，Chrome。临时副本以根目录 `.env.local` 显式选用 local，模型密钥置空。隔离空库启动编译后的 Worker，确认本地模式、进程空值及显式 sandbox 的配置提示。未启动开发队列。
+- [预检与断连](../../tests/f3-failure.spec.ts) 使用预设响应、模拟运行条件和真实临时 Unix 套接字。配置错误时零请求，编译收到 typecheck 后断连只保留规划与生成两笔用量，无修复或发布。[构建快照](../../tests/f3-build.spec.ts) 和[发布测试](../../tests/f3-flow.spec.ts) 覆盖源文件与产物替换、任务停止、旧版保留及未发布目录清理。
+- `npm run check`、`npm run build:worker`、`npm run build`、`bash -n mini-atoms.sh` 通过。后端 `npm run test:backend -- --workers=2` 首轮通过 175/181。React 生成、Vue 修复、运行文件检查、用量、规划及纠正提示共六项超时，原超时限制下 `npm run test:backend -- --last-failed --workers=1` 通过 6/6，原因未确认。
+- 调整候选目录清理异常处理后，以 `npm run test:backend -- f3- f1-repair f2-restore-worker b3-worker --workers=1` 复验 41/41 通过，含全部 34 项 F3 用例。
+- 生产构建配合 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 PLAYWRIGHT_PORT=32147`，依次运行 `npm run test:worker` 和 `npm run test:e2e -- --workers=2`。Worker 首轮 5/6，双框架创建、修改、旧版交互、恢复零用量和恢复后追加截止日期通过。独立 Worker 缺密钥场景因临时目录未提供模式及运行文件提前停止。修正[测试环境](../../tests/worker-flow.spec.ts)后，`npm run test:worker -- worker-flow` 两项通过。端到端测试 19/19 通过。一次并行检查遇到 Playwright 重建 test-results，改为串行复验。
+- 未访问生产服务器，未调用真实模型。真实 Linux Worker 权限、无宿主回退的进程记录、恢复发布和 2C2G 资源回收待隔离机验收。
 
 ### 后续验收
 

@@ -20,10 +20,8 @@ import {
   acceptRestore,
   getProjectDetails,
 } from "../src/server/services/project.service";
-import {
-  publishVersion,
-  rollbackVersion,
-} from "../src/server/services/version.service";
+import { rollbackVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { runNextJob } from "../src/server/workers/generation";
 import { createTestDatabase } from "./helpers/database";
 
@@ -50,10 +48,10 @@ async function setup({
     await writeFile(join(dir, "dist/assets/app.js"), "void 0");
   }
   await stage(jobId);
-  const first = await publishVersion(db, jobId, root);
+  const first = await publishFixture(db, jobId, root);
   const edit = await acceptPrompt(db, guest, "修改样式", projectId);
   await stage(edit.jobId);
-  const second = await publishVersion(db, edit.jobId, root);
+  const second = await publishFixture(db, edit.jobId, root);
   const restore = () =>
     acceptRestore(db, guest, projectId, first.id, second.id);
   return { root, first, second, restore, snapshot, rollback, stage, projectId };
@@ -133,7 +131,7 @@ test("F2.4 发布前来源失效或基线变化时不留新版本，启动失败
     } = await setup(database);
     const { jobId } = await restore();
     await stage(jobId, first.sourcePath);
-    const publish = () => publishVersion(db, jobId, root);
+    const publish = () => publishFixture(db, jobId, root);
     const setSourceStatus = (status: string) =>
       db.job.update({ where: { id: first.jobId }, data: { status } });
     const pointTo = (publishedVersionId: string) =>
@@ -167,7 +165,7 @@ test("F2.4 发布前来源失效或基线变化时不留新版本，启动失败
     expect((await snapshot())?.versions.map((v) => v.number)).toEqual([2, 1]);
     const retry = await restore();
     await stage(retry.jobId, first.sourcePath);
-    const fourth = await publishVersion(db, retry.jobId, root);
+    const fourth = await publishFixture(db, retry.jobId, root);
     expect(fourth.number).toBe(4);
     expect(await rollback(third.id)).toBe(false);
     expect((await snapshot())?.publishedVersionId).toBe(fourth.id);

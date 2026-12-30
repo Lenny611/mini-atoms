@@ -7,10 +7,8 @@ import { projectFiles } from "../src/server/lib/project-files";
 import { resolveGuest } from "../src/server/services/guest.service";
 import { claimNextJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
-import {
-  publishVersion,
-  rollbackVersion,
-} from "../src/server/services/version.service";
+import { rollbackVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { createTestDatabase } from "./helpers/database";
 
 test("C4 交付说明随版本发布，失败不新增消息，回退仅替换对应说明", async () => {
@@ -54,7 +52,7 @@ test("C4 交付说明随版本发布，失败不新增消息，回退仅替换�
       limitations: [],
     };
     expect(await messages()).toEqual([]);
-    const first = await publishVersion(db, jobId, root, basic);
+    const first = await publishFixture(db, jobId, root, basic);
     const firstMessage = { content: "本版范围　记录收支", version: 1 };
     expect(await messages()).toEqual([firstMessage]);
 
@@ -66,7 +64,7 @@ test("C4 交付说明随版本发布，失败不新增消息，回退仅替换�
       limitations: ["跨设备同步需要外部服务"],
     };
     expect(await messages()).toEqual([firstMessage]);
-    const second = await publishVersion(db, edit.jobId, root, changes);
+    const second = await publishFixture(db, edit.jobId, root, changes);
     await db.$disconnect();
     expect(await messages()).toEqual([
       firstMessage,
@@ -85,7 +83,7 @@ test("C4 交付说明随版本发布，失败不新增消息，回退仅替换�
     const stale = await prepare("追加预算管理", projectId);
     expect(await rollbackVersion(db, guest, projectId, second.id)).toBe(true);
     await expect(
-      publishVersion(db, stale.jobId, root, { ...basic, scope: "预算管理" }),
+      publishFixture(db, stale.jobId, root, { ...basic, scope: "预算管理" }),
     ).rejects.toThrow();
     expect(await messages()).toEqual([
       firstMessage,

@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { readExact } from "./files";
 import {
   lstat,
   mkdir,
   mkdtemp,
-  open,
   opendir,
   rm,
   writeFile,
@@ -83,28 +82,6 @@ function checkManifest(data: Buffer, files: ReadonlyMap<string, Buffer>) {
   if (expected.size !== files.size) throw new SandboxError();
 }
 
-async function readExact(path: string, size: number) {
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size !== size)
-      throw new SandboxError();
-    const data = Buffer.alloc(size);
-    for (let offset = 0; offset < size;) {
-      const { bytesRead } = await file.read(data, offset, size - offset);
-      if (!bytesRead) throw new SandboxError();
-      offset += bytesRead;
-    }
-    if ((await file.stat()).size !== size) throw new SandboxError();
-    return data;
-  } finally {
-    await file.close();
-  }
-}
-
 // Only after the compiler has stopped. Bound the directory walk and check the
 // entire file inventory before allocating any payload buffers.
 async function collect(root: string, fromVite: boolean) {
@@ -150,6 +127,24 @@ export function readDist(dist: string) {
   return collect(dist, true);
 }
 
+async function writeDist(
+  directory: string,
+  files: ReadonlyMap<string, Buffer>,
+) {
+  await mkdir(join(directory, "assets"), { mode: 0o700 });
+  for (const [path, data] of files)
+    await writeFile(join(directory, path), data, { mode: 0o400, flag: "wx" });
+}
+
+// Copy only bounded, ordinary files. The publisher checks the destination
+// against the original verification result before making it visible.
+export async function copyPublishedDist(source: string, dest: string) {
+  const files = await collect(source, false);
+  entryScript(files);
+  await mkdir(dest, { mode: 0o700 });
+  await writeDist(dest, files);
+}
+
 const digest = (data: Buffer) =>
   createHash("sha256").update(data).digest("hex");
 
@@ -171,9 +166,7 @@ export async function withSealedDist<T>(
   const hashes = new Map(entries.map(([path, data]) => [path, digest(data)]));
   const directory = await mkdtemp(join(tmpdir(), "mini-atoms-dist-"));
   try {
-    await mkdir(join(directory, "assets"), { mode: 0o700 });
-    for (const [path, data] of entries)
-      await writeFile(join(directory, path), data, { mode: 0o400, flag: "wx" });
+    await writeDist(directory, files);
     return await consume({
       directory,
       async read(location = directory) {

@@ -2,7 +2,7 @@
 
 用自然语言创建可交互的 Web 应用。描述你想做的工具，Agent 会规划任务、生成代码、构建并验证应用。你可以直接操作工作台里的应用预览，再通过对话继续修改。
 
-> **适用范围**　适合个人使用或可信团队单机试用。可生成 React 或 Vue 3 前端应用，均使用 TypeScript。当前构建环境缺少操作系统级隔离，请勿直接向不受信任的公网用户开放。
+> **适用范围**　适合个人使用或可信团队单机试用。可生成 React 或 Vue 3 前端应用，均使用 TypeScript。macOS 本地构建没有操作系统级隔离，Linux 沙箱尚待目标机验收，请勿直接向不受信任的公网用户开放。
 
 ## 快速开始
 
@@ -18,6 +18,8 @@ npm run db:generate
 npm run db:migrate
 npx playwright install chromium
 ```
+
+可信 macOS 开发请在仓库根目录 `.env.local` 单独添加一行 `MINI_ATOMS_BUILD_MODE=local`。不设置时默认要求 Linux 沙箱，缺少运行条件时生成和恢复会停止。Linux 部署前请先阅读[构建模式和前置条件](docs/environment.md#构建模式和前置条件)。
 
 启动前在当前终端设置环境变量 `DEEPSEEK_API_KEY`。如果尚未配置，可在 Bash 或 Zsh 中运行以下命令，输入密钥后按回车。输入不会回显，密钥仅在当前会话及其子进程中生效。
 
@@ -94,7 +96,7 @@ npm run build:worker
 
 - 仅向 Worker 注入模型密钥。两个进程共用同一数据库、项目目录和额度配置。默认数据库为 `data/mini-atoms.db`，项目文件在 `data/projects/`。自定义路径时，设置 `DATABASE_URL=file:/绝对路径/mini-atoms.db` 和 `MINI_ATOMS_DATA_ROOT=/绝对路径/数据目录`。迁移命令使用相同的数据库地址。
 - 持久化并一起备份数据库和项目目录。服务端备份不含浏览器中的账目等业务数据。升级前先停止接收新请求，等待当前任务结束。已有部署请按[恢复任务升级说明](docs/environment.md#f23-恢复任务升级)迁移数据库，并同步更新 Web 与 Worker。Worker 异常退出后，运行中的任务尚不能自动续跑。
-- 开放公网前还需隔离生成代码的构建与执行环境，补齐访问控制、请求限流和平台级费用保护。详见[架构与运行边界](Architecture.md)。
+- 开放公网前还需完成构建与执行隔离验收，补齐访问控制、请求限流和平台级费用保护。详见[架构与运行边界](Architecture.md)。
 
 ## 开发文档
 

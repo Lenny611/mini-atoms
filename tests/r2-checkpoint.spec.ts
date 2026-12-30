@@ -16,7 +16,7 @@ import { resolveGuest } from "../src/server/services/guest.service";
 import { claimNextJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
 import { listTasks } from "../src/server/services/task.service";
-import { publishVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { createTestDatabase } from "./helpers/database";
 
 const books = "src/utils/books.ts",
@@ -194,7 +194,7 @@ test("R2 修改期间基线失效，停止当前任务且不覆盖发布版本",
       "dist/assets/app.js",
       "void 0",
     );
-    const base = await publishVersion(db, old.jobId, dataRoot);
+    const base = await publishFixture(db, old.jobId, dataRoot);
     const before = await readSources(base.sourcePath);
     const scope = await begin(base);
     const seen: string[] = [];

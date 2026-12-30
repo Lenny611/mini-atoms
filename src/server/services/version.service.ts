@@ -1,35 +1,14 @@
 import { requireFramework } from "../lib/framework";
 import { randomUUID } from "node:crypto";
-import { cp, lstat, readFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PrismaClient } from "@prisma/client";
 import type { ModelOutput } from "../agent/protocol";
 import { prepareCandidate } from "../agent/files";
 import { projectFiles } from "../lib/project-files";
 
-// The worker already verified the build. Guard against missing files and
-// links when copying it into a new, still unreferenced version directory.
-async function copyBuild(source: string, dest: string) {
-  await cp(source, dest, {
-    recursive: true,
-    force: false,
-    errorOnExist: true,
-    async filter(path) {
-      const stat = await lstat(path);
-      if (stat.isDirectory() || (stat.isFile() && stat.nlink === 1))
-        return true;
-      throw new Error("构建产物中存在无效文件");
-    },
-  });
-  const html = await readFile(join(dest, "index.html"), "utf8");
-  const assets = [...html.matchAll(/(?:src|href)="\.\/(assets\/[\w.-]+)"/g)];
-  if (!assets.some(([, path]) => path.endsWith(".js")))
-    throw new Error("缺少应用入口脚本");
-  for (const [, path] of assets) {
-    const file = await lstat(join(dest, path));
-    if (!file.isFile() || !file.size) throw new Error("构建资源无效");
-  }
-}
+import type { VerifiedBuild } from "../agent/build";
+import { copyPublishedDist } from "../sandbox/artifacts";
 
 type Delivery = ModelOutput<"taskPlan">["delivery"];
 
@@ -47,23 +26,24 @@ function versionMessage(delivery?: Delivery) {
 export async function publishVersion(
   db: PrismaClient,
   jobId: string,
-  dataRoot?: string,
-  delivery?: Delivery,
-  expectedRestore?: {
-    baseVersionId: string;
-    restoreFromVersionId: string;
+  expected: {
+    projectId: string;
+    verified: VerifiedBuild;
+    baseVersionId: string | null;
+    restoreFromVersionId: string | null;
     framework: string;
   },
+  dataRoot?: string,
+  delivery?: Delivery,
 ) {
   const job = await db.job.findUniqueOrThrow({
     where: {
       id: jobId,
+      projectId: expected.projectId,
       status: "running",
-      ...(expectedRestore && {
-        baseVersionId: expectedRestore.baseVersionId,
-        restoreFromVersionId: expectedRestore.restoreFromVersionId,
-        project: { framework: expectedRestore.framework },
-      }),
+      baseVersionId: expected.baseVersionId,
+      restoreFromVersionId: expected.restoreFromVersionId,
+      project: { framework: expected.framework },
     },
     select: {
       projectId: true,
@@ -81,7 +61,8 @@ export async function publishVersion(
   const distPath = join(sourcePath, "dist");
   try {
     await prepareCandidate(candidate, sourcePath, framework);
-    await copyBuild(join(candidate, "dist"), distPath);
+    await copyPublishedDist(join(candidate, "dist"), distPath);
+    await expected.verified.check(sourcePath);
     return await db.$transaction(async (tx) => {
       const source = restoreFromVersionId
         ? await tx.version.findUniqueOrThrow({

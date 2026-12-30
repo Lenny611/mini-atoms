@@ -22,7 +22,7 @@ import { projectFiles } from "../src/server/lib/project-files";
 import { resolveGuest } from "../src/server/services/guest.service";
 import { claimNextJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
-import { publishVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { createTestDatabase } from "./helpers/database";
 
 for (const name of ["react", "vue3"] as const) {
@@ -200,7 +200,7 @@ test("F1.3 Vue 首建中断只恢复当前项，修改时复用已发布源码�
       "dist/assets/app.js",
       "void 0",
     );
-    const published = await publishVersion(db, jobId, dataRoot);
+    const published = await publishFixture(db, jobId, dataRoot);
     const original = await readSources(published.sourcePath, undefined, config);
     const edit = await acceptPrompt(db, guest, "修改卡片", projectId);
     await claimNextJob(db);

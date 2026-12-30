@@ -9,7 +9,7 @@ import { projectFiles } from "../src/server/lib/project-files";
 import { resolveGuest } from "../src/server/services/guest.service";
 import { claimNextJob, stopJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
-import { publishVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { createTestDatabase } from "./helpers/database";
 
 const task = (
@@ -148,7 +148,7 @@ for (const name of ["vue3", "react"] as const) {
         "dist/assets/app.js",
         "void 0",
       );
-      const previous = await publishVersion(db, jobId, dataRoot);
+      const previous = await publishFixture(db, jobId, dataRoot);
       const change = "只把卡片书名改成秋天";
       const next = await acceptPrompt(db, guest, change, projectId);
       await claimNextJob(db);

@@ -3,34 +3,8 @@ import { z } from "zod";
 import { targetType } from "../agent/files";
 import { FRAMEWORKS, isFramework, type Framework } from "../lib/framework";
 
-export const SANDBOX_LIMITS = {
-  control: 64 * 1024,
-  diagnostic: 4096,
-  count: 128,
-  file: 4 * 1024 * 1024,
-  total: 16 * 1024 * 1024,
-} as const;
-
-const reasons = z.enum([
-  "configuration",
-  "unavailable",
-  "dependency",
-  "browser",
-  "timeout",
-  "resource",
-  "cleanup",
-  "protocol",
-  "unknown",
-]);
-
-export class SandboxError extends Error {
-  constructor(
-    readonly reason: z.infer<typeof reasons> | "stopped" = "protocol",
-  ) {
-    super(reason === "stopped" ? "任务已停止" : "构建执行环境不可用");
-    this.name = "SandboxError";
-  }
-}
+import { reasons, SANDBOX_LIMITS, SandboxError } from "./files";
+export { SANDBOX_LIMITS, SandboxError };
 
 const identity = {
   jobId: z.uuid(),

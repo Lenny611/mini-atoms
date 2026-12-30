@@ -86,7 +86,11 @@ test("B6.3 修复上限和预算均能阻止请求，首次失败不发布", asy
       );
       process.env.PROJECT_TOKEN_LIMIT = "0";
       await expect(
-        verifyAndPublish(db, { ...task, candidate }, root),
+        verifyAndPublish(
+          db,
+          { ...task, candidate, baseVersionId: null, framework: "react" },
+          root,
+        ),
       ).rejects.toMatchObject(
         limit === "0" ? { stage: "typecheck" } : { code: "BUDGET_EXCEEDED" },
       );

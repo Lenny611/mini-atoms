@@ -14,7 +14,7 @@ import { projectFiles } from "../src/server/lib/project-files";
 import { resolveGuest } from "../src/server/services/guest.service";
 import { claimNextJob } from "../src/server/services/job.service";
 import { acceptPrompt } from "../src/server/services/project.service";
-import { publishVersion } from "../src/server/services/version.service";
+import { publishFixture } from "./helpers/version";
 import { runNextJob } from "../src/server/workers/generation";
 import { createTestDatabase } from "./helpers/database";
 
@@ -95,7 +95,7 @@ for (const scenario of ["纠正计划", "持续超限", "额度用尽"] as const
             path,
             content,
           );
-        baseline = await publishVersion(db, old.jobId, dataRoot);
+        baseline = await publishFixture(db, old.jobId, dataRoot);
       }
       const job = await acceptPrompt(db, guest, prompt, baseline?.projectId);
       const { projectId, jobId } = job;

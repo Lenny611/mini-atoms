@@ -8,6 +8,7 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "out/**",
+    "test-results/**",
     "templates/*/dist/**",
     "coverage/**",
     "data/**",

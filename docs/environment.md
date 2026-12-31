@@ -1,6 +1,6 @@
-# mini-atoms 本地开发环境
+# mini-atoms 开发与运行环境
 
-本文记录 mini-atoms 平台工程的开发环境。Node.js 版本以 `.nvmrc` 为准，脚本和最低版本见 `package.json`，依赖锁定版本见 `package-lock.json`。
+本文记录 macOS 开发环境和 Linux 隔离机验收步骤。Node.js 版本以 `.nvmrc` 为准，脚本和最低版本见 `package.json`，依赖锁定版本见 `package-lock.json`。
 
 ## 环境要求与实测版本
 
@@ -43,6 +43,51 @@ npm run db:migrate
 - `./mini-atoms.sh stop` 停止脚本启动的服务，等待当前任务结束。手动启动的进程仍需在对应终端按 Ctrl+C 停止。
 - 也可先运行 `nvm use`，用 `npm run dev` 单独启动 Web，再按下文启动 Worker。两种启动方式任选一种。只运行 Web 时，提交的任务会排队等待。
 
+## Linux 沙箱升级与故障处理
+
+以下步骤只用于获准的独立测试机。目标为 2C2G、systemd 239、cgroup v1。真实隔离和容量尚未验收，不能据此切换生产服务。
+
+### 暂停构建并保留预览
+
+1. 先在请求入口暂停三个 POST 路由 `/api/projects`、`/api/projects/:id/jobs`、`/api/projects/:id/versions/:versionId/restore`。保留项目查询、预览和挂载失败反馈。应用没有内置停建开关，单停 Worker 仍会受理并排队。若测试机没有入口控制，只在无其他访问者的受控窗口操作。
+2. 对测试库执行只读查询 `SELECT status, COUNT(*) FROM jobs WHERE status IN ('queued','running') GROUP BY status;`。正常升级先等队列清空。故障期间避免继续消费积压任务，先核对活动任务与 Worker 的 `TimeoutStopUSec`。Worker 收到 SIGTERM 后等待当前任务结束，超出 systemd 停止期限可能被强制终止。无法安全结束时暂停切换，不强杀、不重放任务。
+3. 确认无运行任务后停止 `mini-atoms-worker.service`，等待沙箱实例和 `/run/mini-atoms/sandbox.active` 消失，再停止 `mini-atoms-sandbox.socket`。保留 Web、数据库、项目目录及旧版本，验证同一游客仍能打开并操作已发布预览。失败回退期间保持停建，**不启用旧的宿主构建 Worker**。若存在未结束实例或残留标记，按下文 F3.3 排查。
+
+### 切换和恢复
+
+1. F3 无新增数据库迁移。从 F2 升级前一致备份测试库和项目文件。在独立目录准备同版平台和执行器，勿覆盖运行中的 Web 文件。平台目录为 `/opt/mini-atoms/current`，执行器目录为 `/opt/mini-atoms/sandbox`。按下文 F3.2–F3.5 准备依赖、运行文件和单元，分别以执行账号与 Worker 身份在执行器目录运行 `--check`。不要用管理员检查成功替代服务身份验证。
+2. [Web](../deploy/systemd/mini-atoms-web.service) 与 [Worker](../deploy/systemd/mini-atoms-worker.service) 使用同一份隔离库和数据根。[common.env](../deploy/env/common.env.example) 中改用测试路径并指定 `WEB_HOST=127.0.0.1`，避免 Web 单元默认监听全部接口。[worker.env](../deploy/env/worker.env.example) 中保留空密钥。两份配置放在 `/etc/mini-atoms/`，不要在发布包放入 `.env.local`。Worker 附加配置安装在 `/etc/systemd/system/mini-atoms-worker.service.d/sandbox.conf`，环境文件不得覆盖构建模式。
+3. 先完成 F3.3 探针验收，撤销探针覆盖，确认服务模板恢复 `--serve`。管理员执行 `systemctl daemon-reload`，再执行 `systemctl start mini-atoms-sandbox.socket`，由连接激活实例。核对 `stat -c '%U:%G %a' /run/mini-atoms/sandbox.sock` 为 `root:mini-atoms-build 660`。
+4. 先在临时库和对应项目目录准备两框架各一个可试用 V1、已发布 V2 的合成待办项目，保留对应的测试游客会话。确认测试队列为空后启动 Worker，核实日志显示 `构建模式 sandbox`。仅向验收人员开放测试项目的恢复入口，依次从 V2 恢复 V1 得到 V3，确认编译与验证顺序执行、模型用量不变、新预览可操作且旧预览可读。按[验收计划](plans/013-build-sandbox.md#f37--双框架回归与目标机验收)完成缺失项后再恢复测试入口。
+
+**故障定位**　先核对模式、服务身份、套接字和静态检查。再用 `systemctl list-units --all 'mini-atoms-sandbox@*.service'` 查看实例，核对对应时间段的单元退出状态与下列资源记录。检查[启动脚本](../deploy/systemd/mini-atoms-sandbox-guard)要求的实例路径和[限额检查](../src/server/sandbox/limits.ts)所需的 memsw、pids.events、权限及挂载。缺项、超限或回收不明时维持停建，禁止放宽权限或跳过检查。运行中的 Job 异常中断后不会自动续跑，先核实任务、版本和已有用量，避免重复提交。
+
+### 随联调采集容量
+
+在管理员终端于样本开始前运行以下 Bash 片段，两个实例都退出后按 Ctrl+C。按实例名和时间对照 Worker 阶段，分别记录编译与浏览器验证。控制组可能随退出消失，缺失读数标记为未采到。
+
+```bash
+root=/sys/fs/cgroup
+while true; do
+  date +%s.%N
+  awk '/^MemAvailable:|^SwapFree:/' /proc/meminfo
+  awk '/^pswpin |^pswpout /' /proc/vmstat
+  for mem in "$root"/memory/system.slice/mini-atoms-sandbox@*.service; do
+    test -d "$mem" || continue
+    group=${mem#"$root"/memory}
+    printf '%s\n' "$group"
+    for file in "$mem"/memory.{,memsw.}{max_usage_in_bytes,failcnt} \
+      "$root/pids$group"/pids.{current,events} "$root/cpu,cpuacct$group/cpu.stat"; do
+      printf '%s ' "${file##*/}"
+      cat "$file"
+    done
+  done
+  sleep 0.25
+done
+```
+
+记录整机最低 MemAvailable、换入换出页数增量、内存及内存与交换合计的最大读数（字节，不能相加）、线程采样最大值、限额事件和 CPU 节流。采样可能漏峰，不能用末次采样证明已回收。联调前后用 `du -sk /opt/mini-atoms/sandbox`、`df -k /tmp /opt/mini-atoms` 和 `journalctl --disk-usage` 对照磁盘与全机日志占用。按[资源预算](plans/013-build-sandbox.md#2c2g-ecs-试验预算)同时核对旧版响应、退出后实例和标记消失、下一任务正常。宿主 OOM、限额失效、旧版不可用或清理失败均不通过。
+
 ## F3.5 浏览器启动验证
 
 本机已安装 Chrome 时，运行 `PLAYWRIGHT_CHANNEL=chrome npm run test:backend -- f3-browser f3-executor f3-protocol b6-build f1-build g2-planning --workers=1`。使用临时 Unix 套接字及离线样本。固定交互场景由测试入口另开一次浏览器，读取同一份已构建产物。工具调用的计数和页面文案场景在 f3-browser 离线复验，无需运行收费脚本。
@@ -55,9 +100,9 @@ Linux 测试发布包需保留 `out/worker/` 下的 `server/sandbox/browser-entr
 
 ## F3.3 隔离测试机验收（待执行）
 
-仅供获准的 systemd 239、cgroup v1 隔离测试机使用。测试发布目录不放业务数据库、项目或密钥。当前 Worker 尚未调用执行器，生产机不安装本节单元。
+仅供获准的 systemd 239、cgroup v1 隔离测试机使用。测试发布目录不放业务数据库、项目或密钥。探针阶段保持业务 Worker 停止，生产机不安装本节单元。
 
-1. 在 `/opt/mini-atoms/sandbox` 准备下节所述的独立发布目录。管理员持有运行文件，仅给独立非特权账号及同名组 `mini-atoms-sandbox` 必要的读和执行权限。另建 `mini-atoms-build` 调用组，保持成员列表为空。
+1. 在 `/opt/mini-atoms/sandbox` 准备下节所述的独立发布目录。管理员持有运行文件，给独立非特权账号 `mini-atoms-sandbox` 必要的读和执行权限，允许 Worker 读取预检所需文件。执行账号不加附加组。另建 `mini-atoms-build` 调用组，保持成员列表为空。
 2. 将[启动与回收脚本](../deploy/systemd/mini-atoms-sandbox-guard)以 root:root、0755 安装在 `/usr/local/libexec/`。将[套接字](../deploy/systemd/mini-atoms-sandbox.socket)和[服务模板](../deploy/systemd/mini-atoms-sandbox@.service)放到测试机的 `/etc/systemd/system/`。仅 [Worker 附加配置](../deploy/systemd/mini-atoms-worker.service.d/sandbox.conf)授予调用组，禁止将共享账号加入系统组或给 Web 配置该组。
 3. 仅在测试机为服务模板增加临时覆盖配置。在 [Service] 段设置合成变量 `Environment=F3_FAKE_SECRET=sentinel`，先写空的 `ExecStart=`，再复制模板的 ExecStart 并将末尾的 `--serve` 替换成 `--probe`。用 `systemd-analyze verify` 检查两份单元，重载测试机单元后只启动套接字。探针与业务使用不同握手。测试时无需启动业务 Worker。
 
@@ -72,7 +117,7 @@ systemd-run --wait --pipe -p User=mini-atoms -p Group=mini-atoms -p Supplementar
 
 按[验收计划](plans/013-build-sandbox.md#f33--限制执行权限与回收资源)核对实际控制组和挂载。挂起期间通过 `systemctl list-units "mini-atoms-sandbox@*.service"` 找到测试实例，以 `systemctl show` 的 MainPID 核对 /proc 下该进程的 cgroup、mountinfo 和 status。确认 CPU 配额与周期相等、memory 和 memsw 各为 805306368、pids.max 为 128，/tmp 和 /dev/shm 各为独立的 128 MiB tmpfs。分别用 `--probe-fail`、`--probe-hang` 测异常退出和超时，另在挂起时仅终止测试客户端模拟断连。每次修改覆盖配置后重载测试机单元。逐次确认实例退出、进程与暂存文件消失、无关服务未受影响，再换回正常探针复测。测试结束停止测试套接字并撤销探针覆盖配置。
 
-若 `/run/mini-atoms/sandbox.active` 残留，暂停接收请求。管理员停用套接字、核实所有执行实例和对应控制组均无进程、确认暂存资源已回收后才可移除残留标记。不能仅凭标记年龄判断。
+若实例退出后 `/run/mini-atoms/sandbox.active` 残留，立即暂停接收新构建。Worker 在请求模型前预检时和每个阶段结束时等候标记消失。超过 10 秒或无法确认时停止任务，Worker 不会删除标记。管理员停用套接字、核实所有执行实例和对应控制组均无进程、确认暂存资源已回收后才可移除残留标记。不能仅凭标记年龄判断。
 
 ## F3.2 沙箱运行文件静态检查
 
@@ -158,7 +203,7 @@ sqlite3 -readonly -header data/mini-atoms.db 'SELECT job_id, task_id, stage, rou
 
 ## B6 构建与浏览器验证
 
-Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome 可设置 `PLAYWRIGHT_CHANNEL=chrome`，否则在仓库根目录执行 `npx playwright install chromium`。不指定通道时 Worker 优先使用 Playwright Chromium，找不到时尝试本机 Chrome。保留平台和模板开发依赖。构建、浏览器验证均不为应用另开端口。
+macOS 本地 Worker 和后端构建测试需要可用的 Chromium。已安装 Google Chrome 可设置 `PLAYWRIGHT_CHANNEL=chrome`，否则在仓库根目录执行 `npx playwright install chromium`。不指定通道时本地 Worker 优先使用 Playwright Chromium，找不到时尝试本机 Chrome。Linux 沙箱只使用管理员预置的 Headless Shell。保留平台和模板开发依赖。构建、浏览器验证均不为应用另开端口。
 
 - `npm run test:backend -- b6-` 独立验证类型、构建、表单、修复停止条件、发布与回退。
 - `PLAYWRIGHT_CHANNEL=chrome npm run test:worker -- preview.spec.ts` 通过真实工作台验证临时测试应用的交互、版本、权限和存储，需 3000 端口空闲。使用 Playwright Chromium 时省略通道设置。

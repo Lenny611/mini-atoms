@@ -1,6 +1,6 @@
 # 013 · F3 构建沙箱隔离
 
-**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.6 离线通过，F3.3–F3.6 待 Linux 实测。
+**状态**　[总计划](010-core-improvements.md)的 F3，P0。[选型已完成](../decisions/027-build-sandbox.md)，实施计划已确认，F3.1–F3.6 离线通过，[F3.7](#f37--离线回归与目标机验收记录) 离线通过，Linux 实测及真实体验待安排。
 
 ## 交付目标
 
@@ -25,7 +25,7 @@ F3 接入前的[构建器](../../src/server/agent/build.ts)先检查业务导入
 
 按[决策 027](../decisions/027-build-sandbox.md#worker-启动授权)，由管理员部署 systemd 的 socket 单元和固定服务模板。Worker 只连接套接字并传入受控数据。systemd 按连接启动执行服务，无需常驻额外 Node.js 进程，也无需给 Worker 设置 sudo、直接调用 systemd-run 或管理任意服务的权限。
 
-1. 套接字放在 root 控制的 /run 子目录，由 root 持有，专用组可连接，权限 0660。仅在 [Worker 单元](../../deploy/systemd/mini-atoms-worker.service)配置 SupplementaryGroups，禁止将共享账号加入系统级组成员列表。[Web 单元](../../deploy/systemd/mini-atoms-web.service)不附加该组。参见 systemd 239 的 [socket 配置](https://github.com/systemd/systemd/blob/v239/man/systemd.socket.xml)及[服务执行身份](https://github.com/systemd/systemd/blob/v239/man/systemd.exec.xml)。
+1. 套接字放在 root 控制的 /run 子目录，由 root 持有，专用组可连接，权限 0660。仅在 [Worker 附加配置](../../deploy/systemd/mini-atoms-worker.service.d/sandbox.conf)配置 SupplementaryGroups，禁止将共享账号加入系统级组成员列表。[Web 单元](../../deploy/systemd/mini-atoms-web.service)不附加该组。参见 systemd 239 的 [socket 配置](https://github.com/systemd/systemd/blob/v239/man/systemd.socket.xml)及[服务执行身份](https://github.com/systemd/systemd/blob/v239/man/systemd.exec.xml)。
 2. 采用 `Accept=yes` 和 `MaxConnections=1`，设置连接及执行截止时间。[systemd 239](https://github.com/systemd/systemd/blob/v239/man/systemd.socket.xml) 可拒绝超额连接。Job 由 SQLite 排队，Worker 串行领取。仅在确认未发送请求时允许限时重连，结果不明时停止，禁止重复执行。每个连接只处理一个阶段，先确认前一实例完成清理再进入下一阶段。运行文件和单元由管理员维护，执行器使用独立非特权账号，仅授予选定运行文件的读取权限。为其单独准备浏览器与模板依赖，不能为读取浏览器缓存而开放数据根目录。
 3. Web、Worker 继续使用现有 mini-atoms 账号，共用 SQLite 与[项目目录](../../src/server/lib/project-files.ts)。原有 0700 目录、0600 文件和 0077 掩码不变。服务专用附加组限制普通进程的直接连接，不构成同 UID 进程间的强隔离。若需要抵御已被完全控制的 Web 进程，应另行拆分账号并设计共享数据权限。
 4. 服务端固定阶段与命令，通过套接字收发限量数据。沙箱不得继承控制连接、附加组权限或 Worker 环境。客户端断连时终止本轮，不将用户关页视作 Worker 断连。
@@ -106,13 +106,14 @@ F3 接入前的[构建器](../../src/server/agent/build.ts)先检查业务导入
 - [ ] **验收**　明确的应用错误在原额度及轮次内修复，每轮全新验证。基础设施故障无修复请求，恢复全程零模型用量。发布内容与验证内容一致。基线变化、迟到消息和失败产物不能覆盖当前版。
 - [ ] **验证**　使用隔离库、预设响应和真实执行器复跑 [修复](../../tests/f1-repair.spec.ts)、[恢复](../../tests/f2-restore-worker.spec.ts)与[工作台](../../tests/framework-preview.spec.ts)。模拟请求前不可用、构建中断连和验证后产物替换，分别核对零模型请求、不新增修复用量和拒绝发布。核对旧版交互与下一任务。用现有 Mac 本地启动与测试入口检查双框架可用，Linux 沙箱失联时检查进程记录确认无宿主回退。
 
-[工作台用例](../../tests/framework-preview.spec.ts)直接调用 runNextJob，可证明业务流程。[进程用例](../../tests/worker-flow.spec.ts)只运行 prepare-only。F3.6 在隔离 Linux 环境复用一项历史恢复样本，通过临时库、无密钥的真实 Worker 服务和正式权限配置，核对套接字连接、零模型调用、发布与 Web 读取。同步采集资源数据，无需为独立进程另建模型模拟服务。
+[工作台用例](../../tests/framework-preview.spec.ts)直接调用 runNextJob，可证明业务流程。[进程用例](../../tests/worker-flow.spec.ts)覆盖 prepare-only 和缺密钥停止，尚未用独立 Worker 服务完成一次 Linux 发布。F3.6 在隔离 Linux 环境复用一项历史恢复样本，通过临时库、无密钥的真实 Worker 服务和正式权限配置，核对套接字连接、零模型调用、发布与 Web 读取。同步采集资源数据，无需为独立进程另建模型模拟服务。
 
 ### F3.7 · 双框架回归与目标机验收
 
-- [ ] **目标与范围**　补齐专项测试、资源记录、升级和故障处理说明。核对 F3.6 已同步的 .env.example、开发脚本提示和模式说明，更新[使用说明](../../README.md)、[环境](../environment.md)、[架构](../../Architecture.md)和总计划。回退时停止接收新构建，保留已发布预览，不启用旧宿主执行路径。
-- [ ] **验收**　按下表分别记录技术、容量和体验证据。未经验证的环境、框架和场景明确留空待验。目标机资源或隔离未达标时不宣告可部署。
-- [ ] **验证**　汇总各项验收记录并执行仓库要求的离线回归。同一代码版本已通过的回归直接引用记录，目标环境只补测缺失项。真实模型及生产操作分别需要明确授权。
+- [x] **目标与范围**　补齐专项测试、资源记录、升级和故障处理说明。核对 F3.6 已同步的 .env.example、开发脚本提示和模式说明，更新[使用说明](../../README.md)、[环境](../environment.md)、[架构](../../Architecture.md)和总计划。回退时停止接收新构建，保留已发布预览，不启用旧宿主执行路径。
+- [x] **验收**　按下表分别记录技术、容量和体验证据。未经验证的环境、框架和场景明确留空待验。目标机资源或隔离未达标时不宣告可部署。
+- [x] **离线验证**　汇总各项验收记录并执行仓库要求的离线回归。同一代码版本已通过的回归直接引用记录。
+- [ ] **目标机与体验验证**　只补测下表待验项。真实模型及生产操作分别需要明确授权。
 
 ## 验收记录
 
@@ -169,13 +170,42 @@ F3 接入前的[构建器](../../src/server/agent/build.ts)先检查业务导入
 - 生产构建配合 `PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_PRODUCTION=1 PLAYWRIGHT_PORT=32147`，依次运行 `npm run test:worker` 和 `npm run test:e2e -- --workers=2`。Worker 首轮 5/6，双框架创建、修改、旧版交互、恢复零用量和恢复后追加截止日期通过。独立 Worker 缺密钥场景因临时目录未提供模式及运行文件提前停止。修正[测试环境](../../tests/worker-flow.spec.ts)后，`npm run test:worker -- worker-flow` 两项通过。端到端测试 19/19 通过。一次并行检查遇到 Playwright 重建 test-results，改为串行复验。
 - 未访问生产服务器，未调用真实模型。真实 Linux Worker 权限、无宿主回退的进程记录、恢复发布和 2C2G 资源回收待隔离机验收。
 
-### 后续验收
+### F3.7 · 离线回归与目标机验收记录
+
+本机为 macOS arm64，Node.js 22.23.2、npm 10.9.8、Chrome。沿用 [F3.6](#f36--统一构建与发布离线通过linux-待验) 提交 `f77e10c` 的记录，首次失败及复测分开统计。已核对 [.env.example](../../.env.example)、[开发脚本](../../mini-atoms.sh)、[模式读取](../../src/server/lib/build-mode.ts)和 [Worker 附加配置](../../deploy/systemd/mini-atoms-worker.service.d/sandbox.conf)。可信 Mac 显式选 local，Linux 只用 sandbox。
+
+| 框架 | 本机类型检查、Vite、Chrome | 表单与版本操作 |
+| --- | --- | --- |
+| [React](../../tests/b6-build.spec.ts) | tsc、构建、启动均通过 | 从 0 提交 12 得 12。待办 V1 加筛选得 V2，跨标签页另发 V3，恢复 V1 得 V4，追加截止日期得 V5 |
+| [Vue 3](../../tests/f1-build.spec.ts) | vue-tsc、构建、启动均通过 | 从 0 提交 12 得 12。待办 V1 加筛选得 V2，恢复 V1 得 V3，追加截止日期得 V4 |
+
+[工作台联调](../../tests/framework-preview.spec.ts)对两种框架均验证了旧版可操作、试用数据不写回、恢复时请求数为零且用量不变、恢复后修改基线正确。首建和修改使用预设响应。关页重开、跨项目隔离和启动失败回退另见[进程](../../tests/worker-flow.spec.ts)和[预览](../../tests/preview.spec.ts)用例。
+
+**目标机证据待补。** [选型第二轮](014-bubblewrap-preflight.md#第二轮-react-样本验证)测得 React 单样本 tsc、Vite、Chromium 三个临时单元的内存峰值分别为 162.4、152.9、162.6 MiB。正式实现合并类型检查与 Vite，且另有限制 memsw 的启动步骤。下表只记录正式实例，不能用选型值或 Mac 数据填充。
+
+| 隔离机样本 | 编译 / 浏览器耗时 | 两阶段各自 memory 与 memsw 峰值、线程峰值、CPU 节流 | 整机最低 MemAvailable、换页、旧版响应 | 回收、磁盘增量和下一任务 |
+| --- | --- | --- | --- | --- |
+| React | 待测 | 待测 | 待测 | 待测 |
+| Vue 3 | 待测 | 待测 | 待测 | 待测 |
+
+**故障与时限。** 本次审查发现执行器回复终态时 systemd 可能尚未完成清理，两个阶段的单独计时也没有覆盖封存与复核。沿用既有实例标记，[Worker 连接](../../src/server/sandbox/connection.ts)在预检及收到业务握手后的请求结束时最多等 10 秒，仅在确认标记不存在时放行。残留或检查失败不允许进入模型修复或发布。[整轮时限](../../src/server/sandbox/worker.ts)覆盖两次连接、封存、复核和候选复制。时限到达后中止连接，在文件操作边界拒绝迟到结果。清理核实仍有独立上限。
+
+[离线故障用例](../../tests/f3-failure.spec.ts)使用真实临时 Unix 套接字和隔离库，模拟 Linux 预检、编译器及浏览器。预检报告未清理时没有模型请求。编译中断后保留已有的两笔用量，不发修复请求。同一 Worker 在同一项目受理下一项任务，经编译和验证两个连接发布 V1，核对发布字节。[执行器用例](../../tests/f3-executor.spec.ts)用临时标记和模拟时钟覆盖残留、移除、读取失败、整轮超时，不能据此认定真实 cgroup 已回收。
+
+**本次复验。** 在临时副本运行 `npm run test:backend -- f3- b6-build f1-build f1-repair f2-restore-worker --workers=1`，44/44 通过，含全部 36 项 F3 测试。未变动的工作台、首页和其他后端场景沿用上次结果。未连接服务器，未调用真实模型。
+
+`npm run build:worker`、`npm run build`、`npm run check`、`git diff --check` 通过。首次工程检查时 ESLint 扫描到测试生成的压缩文件，已排除 `test-results/**` 后复验通过，仍检查测试源码。运维说明的 Shell 片段只核对 Bash 语法，未在 Linux 执行。
+
+### 验收范围与结论
 
 工程改动按[开发指南](../../AGENTS.md)执行 npm run check、npm run build，涉及 Worker 加跑 npm run build:worker。专项测试采用 `npm run test:backend -- f3-`。涉及真实执行器的后端测试用 `--workers=1` 避免多个测试争用同一沙箱。常规回归可在 Mac 本地构建。Linux 专项只覆盖本地无法证明的权限、限额、回收、沙箱执行与接入路径，缺运行条件时明确记为未验。测试用临时数据库、项目目录和空闲端口，不能连接开发队列。仅文档执行 git diff --check。
 
 | 类别 | 操作与证据 | 结果 |
 | --- | --- | --- |
-| 离线技术 | 预设模型响应，记录实际执行模式，本地结果不计作 Linux 隔离验收。运行 `npm run test:backend`，再依次运行 `npm run test:worker` 和 `npm run test:e2e`。记录环境、命令、通过数和首次失败。两框架分别记录类型检查、构建、浏览器启动与实际表单交互 | 待验 |
-| 离线版本与故障 | V1 待办 → V2 筛选 → 试用并恢复 V1 得 V3 → V4 截止日期。核对数据、来源、基线、额度、关页重开、旧版可操作与回退。逐项记录拒绝访问、超限、清理和同机下一任务 | 待验 |
-| 2C2G 容量 | 在获准的双框架联调中同步记录峰值、旧版响应和清理结果。仅在发现异常时追加针对性复测 | 待验 |
+| 离线技术 | 本轮工程检查、双端构建与专项回归，结合 F3.6 的后端、Worker 和端到端记录 | 通过，含复测 |
+| 离线版本与故障 | [替换防护和迟到结果](../../tests/f3-flow.spec.ts)、[基线变化与回退](../../tests/f2-restore-worker.spec.ts)、[预检及断连](../../tests/f3-failure.spec.ts)。本机使用临时库和套接字 | 离线通过 |
+| Linux 隔离与回收 | 在获准的隔离机按[环境说明](../environment.md#linux-沙箱升级与故障处理)验证授权、网络与文件边界、进程归属、限额和异常回收。通过无密钥 Worker 恢复样本核对发布及 Web 读取，确认故障后无宿主回退、旧版可操作、下一任务成功 | 待验 |
+| 2C2G 容量 | 与上述双框架联调同步采样，填入上表。仅在发现异常时追加针对性复测 | 待验 |
 | 真实体验 | 获明确授权后在测试环境用真实模型分别创建两框架应用，手动复核四版操作、旧版连续可用、恢复零用量及恢复后追加日期。记录交互、耗时、用量与异常，原题另列 | 待授权、待验 |
+
+**暂不部署。** 真实权限、资源预算或回收结果未确认时，不切换生产 Worker。出现故障时保留已发布预览，暂停新构建，不启用旧宿主执行路径。

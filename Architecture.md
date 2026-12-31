@@ -94,6 +94,8 @@ Worker 通过 OpenAI Node.js SDK 非流式调用 DeepSeek。规划和代码生�
 
 **构建模式。** [Worker](src/server/workers/generation.ts) 在首次模型请求和恢复构建前检查[运行条件](src/server/agent/build.ts)。服务器默认走[固定套接字](src/server/sandbox/connection.ts)，由 systemd 按连接启动独立执行器。编译阶段只传受限业务源码，浏览器阶段只传已封存的产物，两个阶段分别由 Bubblewrap 隔离。可信 macOS 可显式配置 local，复用编译入口、产物检查和浏览器验证。配置错误、执行器故障、超限或断连会停止任务，不自动切换模式。参见[决策 027](docs/decisions/027-build-sandbox.md)。
 
+**执行与回收。** Linux 的[套接字单元](deploy/systemd/mini-atoms-sandbox.socket)只允许一个并发连接。每个[服务实例](deploy/systemd/mini-atoms-sandbox@.service)先核验限额，再接收本阶段输入。Worker 只在请求尚未发出且握手未收到任何字节时有限重连。连接中断后执行器终止子进程，systemd 负责整组回收。Worker 在预检和每个阶段结束时等待管理员脚本移除[实例标记](deploy/systemd/mini-atoms-sandbox-guard)。最多等待 10 秒，无法确认清理时禁止修复或发布。编译、封存、浏览器验证和复核共用 120 秒截止时间。Web 直接读取已发布文件，旧版预览不依赖执行器。Linux 上的实际授权、资源控制和回收效果见[验收记录](docs/plans/013-build-sandbox.md#验收记录)。
+
 **验证。** [构建器](src/server/agent/build.ts)按项目框架选择平台维护的模板与依赖，只将候选业务文件写入临时工程。Vue 文件须包含 `<script setup lang="ts">` 与 `<template>`。构建器先解析组件，检查脚本导入与模板资源，拒绝外部块、预处理器、样式块和自定义块。React 用 `tsc`，Vue 用 `vue-tsc`，通过后再运行 Vite 构建和 Playwright 启动验证。浏览器通过内存拦截加载候选资源，检查资源加载、启动异常、挂载信号和可见内容。验证使用独立数据。表单提交、金额计算等业务正确性仍须单独验收。
 
 **发布前复核。** [版本服务](src/server/services/version.service.ts) 在新版本目录复制完成后，对比本轮业务源码字节和已验证产物的文件清单、摘要。核对成功后才进入短事务，复核运行中的任务、框架、来源和基线。失败时移除未发布副本。

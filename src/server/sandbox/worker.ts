@@ -101,6 +101,17 @@ export async function withSandboxBuild<T>(
   consume: (dist: SealedDist) => Promise<T>,
   options: ExecutionOptions = {},
 ) {
+  const deadline = AbortSignal.timeout(120_000);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, deadline])
+    : deadline;
+  const execution = { ...options, signal };
+  function checkRound() {
+    if (signal.aborted)
+      throw new SandboxError(
+        signal.reason?.name === "TimeoutError" ? "timeout" : "stopped",
+      );
+  }
   const request = createRequest({
     ...task,
     operation: "compile",
@@ -109,9 +120,10 @@ export async function withSandboxBuild<T>(
       bytes: data.length,
     })),
   });
-  const files = await runSandbox(request, sources, options);
-  return withSealedDist(files, async (dist) => {
+  const files = await runSandbox(request, sources, execution);
+  const result = await withSealedDist(files, async (dist) => {
     const contents = await dist.read();
+    checkRound();
     const verify = createRequest({
       ...task,
       operation: "verify",
@@ -120,9 +132,11 @@ export async function withSandboxBuild<T>(
         bytes: data.length,
       })),
     });
-    await runSandbox(verify, contents, options);
+    await runSandbox(verify, contents, execution);
     await dist.read();
-    if (options.signal?.aborted) throw new SandboxError("stopped");
+    checkRound();
     return consume(dist);
   });
+  checkRound();
+  return result;
 }

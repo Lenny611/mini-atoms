@@ -1,12 +1,28 @@
 import { constants } from "node:fs";
 import { access, lstat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { Socket } from "node:net";
 import { SandboxError, type SandboxReader } from "./protocol";
 
 export const SANDBOX_SOCKET = "/run/mini-atoms/sandbox.sock";
+
+// A terminal frame precedes systemd's ExecStopPost. Only the root guard may
+// remove the marker after checking pids.current, even on failed builds.
+async function waitForCleanup(socketPath: string) {
+  const marker = join(dirname(socketPath), "sandbox.active");
+  const deadline = AbortSignal.timeout(10_000);
+  try {
+    for (;;) {
+      await lstat(marker);
+      await delay(50, undefined, { signal: deadline });
+    }
+  } catch (error) {
+    if (deadline.aborted || (error as NodeJS.ErrnoException).code !== "ENOENT")
+      throw new SandboxError("cleanup");
+  }
+}
 
 export async function checkSocket() {
   try {
@@ -25,6 +41,7 @@ export async function checkSocket() {
   } catch {
     throw new SandboxError("unavailable");
   }
+  await waitForCleanup(SANDBOX_SOCKET);
 }
 
 // The executor sends a mode-specific greeting only after checking its cgroup.
@@ -87,10 +104,18 @@ export async function withExecutor<T>(
           GREETING[mode][1]
       )
         throw new SandboxError("unavailable");
-      const result = await run(socket, read);
+      let result: T;
+      try {
+        result = await run(socket, read);
+      } finally {
+        socket.destroy();
+        if (mode === "serve") await waitForCleanup(path);
+      }
       signal.throwIfAborted();
       return result;
     } catch (error) {
+      if (error instanceof SandboxError && error.reason === "cleanup")
+        throw error;
       if (signal.aborted) throw cancelled();
       throw error;
     } finally {

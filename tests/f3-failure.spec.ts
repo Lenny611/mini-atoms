@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { NextResponse } from "next/server";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { mock } from "node:test";
@@ -8,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import * as mode from "../src/server/lib/build-mode";
 import * as runtime from "../src/server/sandbox/runtime";
 import * as connection from "../src/server/sandbox/connection";
+import { serve } from "../src/server/sandbox/executor";
 import {
   SandboxError,
   readRequest,
@@ -18,12 +20,12 @@ import { acceptPrompt } from "../src/server/services/project.service";
 import { runNextJob } from "../src/server/workers/generation";
 import { createTestDatabase } from "./helpers/database";
 
-test("F3.6 预检失败零请求，编译断连保留已有用量且不修复、不回退", async () => {
+test("F3.6/F3.7 预检失败零请求，断连不修复、不回退，同项目下一任务可正常发布", async () => {
   const { db, url, dispose } = await createTestDatabase();
   const root = dirname(fileURLToPath(url));
   const path = "src/App.tsx";
   const goal = "展示书目";
-  const replies = [
+  const responses = [
     {
       delivery: { scope: goal, simplified: [], deferred: [], limitations: [] },
       spec: { goal, interfaces: "书目", design: "列表" },
@@ -43,10 +45,35 @@ test("F3.6 预检失败零请求，编译断连保留已有用量且不修复、
       ],
     },
   ];
+  const replies = [...responses, ...responses];
   const env = process.env;
   const socketPath = join(root, "executor.sock");
   const received: string[] = [];
+  const output = new Map([
+    ["index.html", Buffer.from('<script src="./assets/main.js"></script>')],
+    ["assets/main.js", Buffer.from('document.body.textContent="书目"')],
+  ]);
   const server = createServer(async (socket) => {
+    // Drop the first compile after typecheck starts, then serve both stages
+    // over the same endpoint with deterministic compiler and browser results.
+    if (received.length)
+      return serve(
+        socket,
+        "serve",
+        async () => "offline",
+        undefined,
+        async (request, sources, _signal, progress) => {
+          received.push(request.jobId);
+          expect(sources.get(path)?.toString()).toContain("书目");
+          progress("typecheck");
+          progress("build");
+          return output;
+        },
+        async (request, files) => {
+          received.push(request.jobId);
+          expect(files).toEqual(output);
+        },
+      );
     socket.write("F3");
     const { message } = await readRequest(connection.socketReader(socket));
     const { jobId, framework, round, executionId, operation } = message;
@@ -86,8 +113,8 @@ test("F3.6 预检失败零请求，编译断连保留已有用量且不修复、
       }),
     );
     const guest = await resolveGuest(db, new NextResponse().cookies, false);
-    const run = async () => {
-      const { jobId } = await acceptPrompt(db, guest, goal);
+    const run = async (projectId?: string) => {
+      const { jobId } = await acceptPrompt(db, guest, goal, projectId);
       expect(await runNextJob(db, root)).toBe(true);
       return db.job.findUniqueOrThrow({ where: { id: jobId } });
     };
@@ -107,7 +134,17 @@ test("F3.6 预检失败零请求，编译断连保留已有用量且不修复、
     await once(server, "listening");
     mock.method(mode, "buildMode", () => "sandbox");
     mock.method(runtime, "checkRuntime", async () => ({}));
-    mock.method(connection, "checkSocket", async () => {});
+    const socketCheck = mock.method(connection, "checkSocket", async () => {});
+    socketCheck.mock.mockImplementationOnce(async () => {
+      throw new SandboxError("cleanup");
+    });
+    expect(await run()).toMatchObject({
+      status: "failed",
+      reason: expect.stringContaining("构建执行环境不可用"),
+    });
+    expect(fetch.mock.callCount()).toBe(0);
+    expect(await db.usageLog.count()).toBe(0);
+
     const connect = connection.withExecutor;
     mock.method(connection, "withExecutor", ((kind, signal, run) =>
       connect(kind, signal, run, socketPath)) as typeof connect);
@@ -117,6 +154,24 @@ test("F3.6 预检失败零请求，编译断连保留已有用量且不修复、
     expect(fetch.mock.callCount()).toBe(2);
     expect(await db.usageLog.count()).toBe(2);
     expect(await db.version.count()).toBe(0);
+
+    const next = await run(stopped.projectId);
+    expect(received).toEqual([stopped.id, next.id, next.id]);
+    expect(next).toMatchObject({ status: "succeeded", progress: 99 });
+    expect(fetch.mock.callCount()).toBe(4);
+    expect(await db.usageLog.count({ where: { jobId: next.id } })).toBe(2);
+    const project = await db.project.findUniqueOrThrow({
+      where: { id: stopped.projectId },
+      include: { publishedVersion: true },
+    });
+    expect(project.publishedVersion).toMatchObject({
+      jobId: next.id,
+      number: 1,
+    });
+    for (const [file, bytes] of output)
+      expect(
+        await readFile(join(project.publishedVersion!.distPath, file)),
+      ).toEqual(bytes);
   } finally {
     mock.restoreAll();
     process.env = env;

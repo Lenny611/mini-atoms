@@ -2,9 +2,14 @@ import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { promises as fs } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { mock } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { VerificationError } from "../src/server/agent/source-policy";
+import * as connection from "../src/server/sandbox/connection";
 import { withExecutor } from "../src/server/sandbox/connection";
 import { browserResult } from "../src/server/sandbox/verify";
 import { serve } from "../src/server/sandbox/executor";
@@ -14,7 +19,10 @@ import {
   encodeControl,
   SandboxError,
 } from "../src/server/sandbox/protocol";
-import { readSandboxResult } from "../src/server/sandbox/worker";
+import {
+  readSandboxResult,
+  withSandboxBuild,
+} from "../src/server/sandbox/worker";
 
 const instance = "/system.slice/mini-atoms-sandbox@0-123-456.service";
 const groups = ["memory", "pids", "cpu,cpuacct"]
@@ -374,4 +382,87 @@ test("F3.3 连接后没有握手也受总超时限制", async () => {
       ).rejects.toMatchObject({ reason: "timeout" });
     },
   );
+});
+
+test("F3.7 回收未确认时拒绝成功及修复，Worker 不移除实例标记", async () => {
+  await unix(
+    (socket) => {
+      socket.end("F3");
+      socket.resume();
+    },
+    async (path) => {
+      const marker = join(dirname(path), "sandbox.active");
+      const run = (fail = false) =>
+        withExecutor(
+          "serve",
+          AbortSignal.timeout(2000),
+          async () => {
+            if (fail) throw new VerificationError("build", "应用错误");
+            return "ok";
+          },
+          path,
+        );
+      await writeFile(marker, "instance");
+      const timeout = AbortSignal.timeout;
+      const clock = mock.method(AbortSignal, "timeout", (ms: number) =>
+        timeout(ms === 10_000 ? 15 : ms),
+      );
+      try {
+        for (const fail of [false, true])
+          await expect(run(fail)).rejects.toMatchObject({ reason: "cleanup" });
+        expect(await readFile(marker, "utf8")).toBe("instance");
+      } finally {
+        clock.mock.restore();
+      }
+      const release = delay(80).then(() => rm(marker));
+      expect(await run()).toBe("ok");
+      await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+      await release;
+      await expect(run(true)).rejects.toBeInstanceOf(VerificationError);
+      const stat = mock.method(fs, "lstat", async () => {
+        throw Object.assign(new Error(), { code: "ENOTDIR" });
+      });
+      try {
+        await expect(run()).rejects.toMatchObject({ reason: "cleanup" });
+      } finally {
+        stat.mock.restore();
+      }
+    },
+  );
+});
+
+test("F3.7 浏览器返回后整轮超时，复核不能交付候选", async () => {
+  const task = { jobId: randomUUID(), framework: "react" as const, round: 0 };
+  const sources = new Map([
+    ["src/App.tsx", Buffer.from("app")],
+    ["src/styles.css", Buffer.alloc(0)],
+  ]);
+  const output = new Map([
+    ["index.html", Buffer.from('<script src="./assets/app.js"></script>')],
+    ["assets/app.js", Buffer.from("void 0")],
+  ]);
+  const timeout = AbortSignal.timeout;
+  const round = new AbortController();
+  const clock = mock.method(AbortSignal, "timeout", (ms: number) =>
+    ms === 120_000 ? round.signal : timeout(ms),
+  );
+  let consumed = false;
+  let calls = 0;
+  const executor = mock.method(connection, "withExecutor", async () => {
+    if (++calls === 1) return output;
+    round.abort(new DOMException("timeout", "TimeoutError"));
+    return new Map();
+  });
+  try {
+    await expect(
+      withSandboxBuild(task, sources, async () => {
+        consumed = true;
+      }),
+    ).rejects.toMatchObject({ reason: "timeout" });
+    expect(calls).toBe(2);
+    expect(consumed).toBe(false);
+  } finally {
+    executor.mock.restore();
+    clock.mock.restore();
+  }
 });

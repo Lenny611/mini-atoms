@@ -1,10 +1,10 @@
 # 027 · 单机安全构建采用 Bubblewrap + systemd + cgroup v1
 
-**状态**　2026-12-30，已采纳为 [F3](../plans/010-core-improvements.md) 首选实施方案。功能尚未接入，生产部署另行安排。
+**状态**　2026-12-30，已采纳为 [F3](../plans/010-core-improvements.md) 首选实施方案。[F3.6](../plans/013-build-sandbox.md#f36--统一接入生成修复恢复和发布) 已接入 Worker。Linux 隔离及容量待实测，生产部署另行安排。
 
 ## 背景
 
-[现有构建器](../../src/server/agent/build.ts)在宿主临时目录执行类型检查、Vite 和 Chromium。模板依赖固定，候选应用只产生静态资源，无需为应用常驻服务。临时目录、受限环境变量和 iframe 无法限制整个构建进程组的文件访问、联网与资源占用。
+决策时的[构建器](../../src/server/agent/build.ts)在宿主临时目录执行类型检查、Vite 和 Chromium。模板依赖固定，候选应用只产生静态资源，无需为应用常驻服务。临时目录、受限环境变量和 iframe 无法限制整个构建进程组的文件访问、联网与资源占用。
 
 [线上只读调查](../plans/014-bubblewrap-preflight.md)确认目标 ECS 使用 Alibaba Cloud Linux 3、systemd 239、Bubblewrap 0.4.0 和 cgroup v1。Worker 是非登录账号运行的系统服务，用户管理器未运行。现有发布目录缺少 Vue 模板。不能将用户级临时单元、统一 v2 控制器或双框架运行环境当作前提。
 
@@ -19,7 +19,7 @@
 
 **已采纳 systemd Socket Activation。** 管理员预置本机 Unix 套接字和固定服务模板。Worker 只连接套接字，systemd 按连接启动执行服务。每次连接只处理一个编译或浏览器验证阶段，完成后退出，无需额外常驻管理进程。
 
-- **调用权限**　套接字放在 root 控制的 /run 子目录，由 root 持有，权限为 `0660`。仅在 [Worker 服务](../../deploy/systemd/mini-atoms-worker.service)通过 `SupplementaryGroups` 附加调用组。[Web 服务](../../deploy/systemd/mini-atoms-web.service)不附加该组，共享账号也不加入该组。
+- **调用权限**　套接字放在 root 控制的 /run 子目录，由 root 持有，权限为 `0660`。仅在 [Worker 附加配置](../../deploy/systemd/mini-atoms-worker.service.d/sandbox.conf)通过 `SupplementaryGroups` 附加调用组。[Web 服务](../../deploy/systemd/mini-atoms-web.service)不附加该组，共享账号也不加入该组。
 - **执行权限**　固定服务模板使用独立非特权账号。可信执行器校验阶段与有界输入，独立准备只读运行文件。拒绝调用方指定命令、宿主路径、挂载或环境变量。沙箱子进程不能继承控制连接、调用组权限或平台凭据。
 - **生命周期**　使用 `Accept=yes`，全机串行。断连或超时终止对应实例并清理进程组和暂存文件，确认回收后才允许下一次执行。工作台关页不关闭 Worker 的执行连接。
 - **取舍**　Web 和 Worker 保留现有 `mini-atoms` 账号及 SQLite、项目目录权限，避免迁移已有数据。附加组限制正常 Web 进程直接连接套接字。两者仍共享 UID，若要求抵御同 UID 进程被完全控制的风险，需另行拆分账号和共享数据权限。
